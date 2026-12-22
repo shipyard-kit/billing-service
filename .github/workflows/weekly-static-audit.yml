@@ -18,8 +18,7 @@ on:
 permissions:
   contents: read
   # Uncomment ONLY if you set `upsert_issue: true` below:
-  # issues: write
-
+  issues: write
 concurrency:
   group: weekly-static-audit-${{ github.repository }}-${{ github.ref }}
   cancel-in-progress: false
@@ -45,6 +44,6 @@ jobs:
       enable_db_readonly: false
       # Fetch ~95 days of git history for 90-day churn hotspot scoring.
       fetch_days: 95
-      upsert_issue: false
+      upsert_issue: true
       issue_label: tech-debt-audit
       report_week: ${{ inputs.report_week || '' }}
