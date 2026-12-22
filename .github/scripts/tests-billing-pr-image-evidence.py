@@ -18,7 +18,7 @@ class EvidenceTest(unittest.TestCase):
     def validate(self): return m.validate(self.run, self.jobs, self.pull, self.sha, 1, 1, 'blob', 'blob')
     def test_valid_and_digest(self):
         self.assertEqual(self.validate(), 2)
-        self.assertEqual(m.digest_from_log(('pushing manifest for ghcr.io/ai-workspace-services/billing-service:sha-'+self.sha+'@sha256:'+'1'*64).encode(),self.sha), 'sha256:'+'1'*64)
+        self.assertEqual(m.digest_from_log(('pushing manifest for ghcr.io/shipyard-kit/billing-service:sha-'+self.sha+'@sha256:'+'1'*64).encode(),self.sha), 'sha256:'+'1'*64)
     def test_rejects_moved_or_forked_pr_and_untrusted_workflow(self):
         for mutation in ('head','repo','merged','workflow'):
             with self.subTest(mutation=mutation):
@@ -32,7 +32,7 @@ class EvidenceTest(unittest.TestCase):
         self.jobs[1]['steps'][-1]['conclusion']='skipped'
         with self.assertRaises(ValueError): self.validate()
         with self.assertRaises(ValueError): m.digest_from_log(b'no digest', self.sha)
-        line='pushing manifest for ghcr.io/ai-workspace-services/billing-service:sha-'+self.sha+'@sha256:'
+        line='pushing manifest for ghcr.io/shipyard-kit/billing-service:sha-'+self.sha+'@sha256:'
         with self.assertRaises(ValueError): m.digest_from_log((line+'1'*64+'\n'+line+'2'*64).encode(), self.sha)
 
 if __name__ == '__main__': unittest.main()

@@ -9,11 +9,11 @@ spec.loader.exec_module(module)
 
 class MainImageEvidenceTest(unittest.TestCase):
     def test_binds_digest_source_and_run(self):
-        env = {'GITHUB_REPOSITORY': 'ai-workspace-services/billing-service', 'GITHUB_EVENT_NAME': 'push',
+        env = {'GITHUB_REPOSITORY': 'shipyard-kit/billing-service', 'GITHUB_EVENT_NAME': 'push',
                'GITHUB_REF': 'refs/heads/main', 'GITHUB_SHA': 'a' * 40, 'CHECKED_OUT_SHA': 'a' * 40,
                'IMAGE_DIGEST': 'sha256:' + 'b' * 64, 'GITHUB_RUN_ID': '42', 'GITHUB_RUN_ATTEMPT': '1'}
         result = module.evidence(env)
-        self.assertEqual(result['image'], 'ghcr.io/ai-workspace-services/billing-service@sha256:' + 'b' * 64)
+        self.assertEqual(result['image'], 'ghcr.io/shipyard-kit/billing-service@sha256:' + 'b' * 64)
         self.assertEqual((result['source_sha'], result['run_id'], result['attempt']), ('a' * 40, 42, 1))
         for key, bad in [('GITHUB_REPOSITORY', 'example/other'), ('GITHUB_EVENT_NAME', 'pull_request'),
                          ('GITHUB_REF', 'refs/heads/dev'), ('CHECKED_OUT_SHA', 'c' * 40),
