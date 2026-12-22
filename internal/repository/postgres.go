@@ -494,14 +494,6 @@ var (
 	_ NodePoolMetadataReader = (*Postgres)(nil)
 )
 
-func ensureUTC(ts time.Time) time.Time {
-	return ts.UTC()
-}
-
-func unexpectedStatus(name string) error {
-	return fmt.Errorf("unexpected status for %s", name)
-}
-
 // WithAccountTransaction serializes reset and rating for the same account.
 func (p *Postgres) WithAccountTransaction(ctx context.Context, id string, fn func(Repository) error) error {
 	db, ok := p.db.(*sql.DB)

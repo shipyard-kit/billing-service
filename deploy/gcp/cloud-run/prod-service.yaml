@@ -19,7 +19,7 @@ spec:
       serviceAccountName: 266500572462-compute@developer.gserviceaccount.com
       containers:
       - name: billing-api
-        image: asia-northeast1-docker.pkg.dev/xzerolab-480008/cloud-run-source-deploy/billing-service/billing-svc-plus:latest
+        image: asia-northeast1-docker.pkg.dev/xworktech/cloud-run-source-deploy/billing-service/billing-svc-plus:latest
         ports:
         - name: http1
           containerPort: 8080
@@ -27,7 +27,7 @@ spec:
         - name: BILLING_INGEST_MODE
           value: push
         - name: IMAGE
-          value: asia-northeast1-docker.pkg.dev/xzerolab-480008/cloud-run-source-deploy/billing-service/billing-svc-plus:latest
+          value: asia-northeast1-docker.pkg.dev/xworktech/cloud-run-source-deploy/billing-service/billing-svc-plus:latest
         - name: DATABASE_URL
           valueFrom:
             secretKeyRef:

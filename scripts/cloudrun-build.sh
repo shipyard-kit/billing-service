@@ -4,7 +4,7 @@ set -euo pipefail
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${script_dir}/.."
 
-: "${GCP_PROJECT:?set GCP_PROJECT, for example xzerolab-480008}"
+: "${GCP_PROJECT:?set GCP_PROJECT, for example xworktech}"
 : "${CLOUD_RUN_IMAGE:?set CLOUD_RUN_IMAGE}"
 
 command -v gcloud >/dev/null 2>&1 || {

@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "owner": "ai-workspace-services/billing-service",
+  "owner": "shipyard-kit/billing-service",
   "migration_file": "sql/migrations/2026100701_cloud_vendor_costs.up.sql",
   "migration_sha256": "a7133f3ef2ea9013a055cfd1442a7488d2b837f289e0f5d9b61624d4fde9bc53",
   "expected_schema_version": 2026100601,

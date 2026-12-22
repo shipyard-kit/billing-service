@@ -1,6 +1,6 @@
 SHELL := /usr/bin/env bash
 
-GCP_PROJECT ?= xzerolab-480008
+GCP_PROJECT ?= xworktech
 GCP_REGION ?= asia-northeast1
 CLOUD_RUN_ENV ?= preview
 CLOUD_RUN_SERVICE ?= $(if $(filter prod,$(CLOUD_RUN_ENV)),billing-svc-plus,preview-billing-svc-plus)

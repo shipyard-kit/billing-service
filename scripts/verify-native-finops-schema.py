@@ -19,7 +19,7 @@ def require(value, message):
 
 def validate():
     manifest = json.loads((ROOT / 'sql/native-finops.manifest.json').read_text())
-    require(manifest.get('format') == 1 and manifest.get('owner') == 'ai-workspace-services/billing-service' and
+    require(manifest.get('format') == 1 and manifest.get('owner') == 'shipyard-kit/billing-service' and
             manifest.get('business_tables') == ['cloud_vendor_costs'] and
             manifest.get('no_business_seeds') is True and manifest.get('database_cutover_approved') is False,
             'Billing native artifact scope differs')

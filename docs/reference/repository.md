@@ -232,11 +232,8 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | `minuteBucketExists` | `func (p *Postgres) minuteBucketExists(ctx context.Context, bucket model.MinuteBucket) (bool, error)` | `ctx`、`bucket` | 是否存在、错误 | 检查分钟桶主键是否已存在 | `UpsertMinuteBucket` | `sql.ErrNoRows` 转为 `false, nil` |
 | `ledgerExists` | `func (p *Postgres) ledgerExists(ctx context.Context, id string) (bool, error)` | `ctx`、`id` | 是否存在、错误 | 检查账本主键是否已存在 | `UpsertLedger` | `sql.ErrNoRows` 转为 `false, nil` |
-| `ensureUTC` | `func ensureUTC(ts time.Time) time.Time` | `ts` | `time.Time` | 返回 UTC 时间 | 当前未被调用 | 无副作用；目前是保留的时间规范化辅助函数 |
-| `unexpectedStatus` | `func unexpectedStatus(name string) error` | `name` | `error` | 构造统一错误消息 | 当前未被调用 | 无副作用；目前是保留的错误构造辅助函数 |
 
 ## 设计说明
 
 - 仓储层当前没有显式事务封装，`processSample` 的多次写入由服务层按固定顺序驱动
 - `UpsertMinuteBucket` 和 `UpsertLedger` 的“是否已存在”采用“先查再写”的接口语义，便于服务层统计 `WrittenMinutes` / `ReplayedMinutes`
-- `ensureUTC` 和 `unexpectedStatus` 当前未进入主路径；阅读代码时不要误判为关键业务流程的一部分
