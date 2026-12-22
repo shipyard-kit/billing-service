@@ -67,7 +67,7 @@ jobs:
       - name: Read fixed Accounts native schema fixture
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          repository: ai-workspace-services/accounts
+          repository: shipyard-kit/accounts
           ref: 7b3112eb09ec1e7fbb9d35f25029818d8500980f
           path: .runtime-fixture/accounts
           persist-credentials: false
@@ -108,7 +108,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          repository: ai-workspace-services/accounts
+          repository: shipyard-kit/accounts
           ref: cabf381fa6c6ada678fbd698b3bf7618c7638f7d
           path: .sit-fixture/accounts
           persist-credentials: false

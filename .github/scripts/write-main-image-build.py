@@ -12,7 +12,7 @@ def evidence(env):
     digest = env['IMAGE_DIGEST']
     run_id = env['GITHUB_RUN_ID']
     attempt = env['GITHUB_RUN_ATTEMPT']
-    if (repo != 'ai-workspace-services/billing-service' or env['GITHUB_EVENT_NAME'] != 'push'
+    if (repo != 'shipyard-kit/billing-service' or env['GITHUB_EVENT_NAME'] != 'push'
             or env['GITHUB_REF'] != 'refs/heads/main' or sha != env['GITHUB_SHA']
             or not re.fullmatch(r'[0-9a-f]{40}', sha)
             or not re.fullmatch(r'sha256:[0-9a-f]{64}', digest)

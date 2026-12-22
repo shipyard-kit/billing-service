@@ -10,8 +10,8 @@ import subprocess
 import sys
 import time
 
-REPOSITORY = 'ai-workspace-services/billing-service'
-IMAGE = 'ghcr.io/ai-workspace-services/billing-service'
+REPOSITORY = 'shipyard-kit/billing-service'
+IMAGE = 'ghcr.io/shipyard-kit/billing-service'
 WORKFLOW = '.github/workflows/ci-pipeline.yml'
 LIMIT = 4_000_000
 
@@ -84,7 +84,7 @@ def validate(run, jobs, pull, source_sha, run_id, attempt, workflow_head, workfl
 
 
 def digest_from_log(raw, source_sha):
-    matches = set(re.findall(rb'pushing manifest for ghcr\.io/ai-workspace-services/billing-service:sha-' + source_sha.encode() + rb'@(sha256:[0-9a-f]{64})\b', raw))
+    matches = set(re.findall(rb'pushing manifest for ghcr\.io/shipyard-kit/billing-service:sha-' + source_sha.encode() + rb'@(sha256:[0-9a-f]{64})\b', raw))
     if len(matches) != 1:
         raise ValueError('source SHA tag digest missing or ambiguous')
     return matches.pop().decode('ascii')
