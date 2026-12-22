@@ -41,7 +41,7 @@ func runtimeFixtureConfig(t *testing.T, role, dsn string) config.Config {
 		t.Setenv("INTERNAL_SERVICE_TOKEN", "")
 	}
 	t.Setenv("LISTEN_ADDR", addr)
-	t.Setenv("IMAGE", "ghcr.io/ai-workspace-services/billing-service:sha-"+strings.Repeat("b", 40))
+	t.Setenv("IMAGE", "ghcr.io/shipyard-kit/billing-service:sha-"+strings.Repeat("b", 40))
 	t.Setenv("BILLING_INGEST_MODE", "push")
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 	cfg, err := config.Load()
