@@ -16,9 +16,11 @@ import (
 )
 
 type Handler struct {
-	service *service.Service
-	token   string
-	db      dbPinger
+	service   *service.Service
+	token     string
+	db        dbPinger
+	coreStore CoreV1Store
+	now       func() time.Time
 }
 
 type dbPinger interface {
@@ -42,6 +44,13 @@ func (h *Handler) Routes() http.Handler {
 	mux.HandleFunc("/v1/jobs/collect-and-rate", h.collectAndRate)
 	mux.HandleFunc("/v1/jobs/reconcile", h.reconcile)
 	mux.HandleFunc("/v1/ingest/snapshots", h.ingestSnapshot)
+	mux.HandleFunc("GET /v1/tenants/{tid}/entitlements", h.handleGetTenantEntitlements)
+	mux.HandleFunc("POST /v1/tenants/{tid}/entitlements:check", h.handleCheckTenantEntitlement)
+	mux.HandleFunc("POST /v1/internal/entitlements/grants", h.handleGrantEntitlement)
+	mux.HandleFunc("POST /v1/internal/entitlements/revocations", h.handleRevokeEntitlement)
+	mux.HandleFunc("POST /v1/internal/usage/events", h.handleIngestUsageEvents)
+	mux.HandleFunc("POST /v1/internal/audit/events", h.handleRecordAuditEvent)
+	mux.HandleFunc("GET /v1/tenants/{tid}/audit-events", h.handleListTenantAuditEvents)
 	mux.Handle("/internal/debug/tracing", observability.DebugTracingHandler("web-saas-billing", h.token))
 	return mux
 }

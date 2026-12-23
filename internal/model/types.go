@@ -54,6 +54,8 @@ type MinuteBucket struct {
 type LedgerEntry struct {
 	ID                 string
 	AccountUUID        string
+	TenantID           string
+	ProductID          string
 	BucketStart        time.Time
 	BucketEnd          time.Time
 	EntryType          string
@@ -61,12 +63,18 @@ type LedgerEntry struct {
 	AmountDelta        float64
 	BalanceAfter       float64
 	PricingRuleVersion string
+	DecisionVersion    int64
 }
 
 type QuotaState struct {
 	PeriodStart             *time.Time
 	PeriodEnd               *time.Time
 	AccountUUID             string
+	TenantID                string
+	ProductID               string
+	Source                  string
+	AllowedActions          []string
+	DecisionVersion         int64
 	RemainingIncludedQuota  int64
 	RemainingHighSpeedQuota int64
 	CurrentBalance          float64

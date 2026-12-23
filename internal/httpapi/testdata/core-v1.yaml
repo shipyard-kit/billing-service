@@ -1,0 +1,1895 @@
+# Read-only pinned copy of Shipyard Core API v1 OpenAPI 3.1.0 contract.
+# Source: shipyard-kit/accounts api/openapi/core-v1.yaml
+# Commit: 8c3d3846c6ed0b79dc6c49ed54c5292e3b55721d
+# SHA-256 (source file): 0033694b599bded1dc9809f23e13b5ff0c1d18aa40b4e542a786d41dd4c8d399
+# Do not edit locally; refresh from shipyard-kit/accounts when Core API v1 evolves.
+openapi: 3.1.0
+info:
+  title: Shipyard Core API v1
+  version: 1.0.0
+  description: >-
+    Authoritative single source of truth for the Keel / Shipyard Core API v1
+    contract shared across accounts, billing-service, portal, and first-party
+    product clients.
+
+    ## 3-Layer Call-Surface Isolation
+
+    1. **Layer 1 - Browser / BFF (`/api/*`, outside Core API v1)**: Same-origin
+       browser requests authenticated via `HttpOnly` session cookies and CSRF
+       protection. Portal BFF translates browser cookies into server-side
+       context and must never expose internal S2S credentials to browsers.
+    2. **Layer 2 - Client / Product (`/v1/*`)**: Desktop, mobile, and
+       first-party product backends authenticated via `BearerOIDC` JWTs verified
+       offline against `GET /.well-known/jwks.json` (or online via
+       `POST /v1/introspect` on revocation-sensitive paths).
+    3. **Layer 3 - Internal S2S (`/v1/internal/*` and `/v1/introspect`)**:
+       Cluster-internal or controlled service-to-service endpoints authenticated
+       via `ServiceToken` or `MutualTLS`. Mutating internal operations require
+       explicit `tenant_id` context and `Idempotency-Key`. Edge gateways and
+       frontend routers must block direct browser access to Layer 3 paths.
+
+    ## Single-Writer Ownership
+
+    - **Identity & Tenant**: Write owner `shipyard-kit/accounts`.
+    - **Catalog**: Control-plane product and capability registry (pure
+      capability metadata without pricing or payment-channel SKUs).
+    - **Provisioning & Entitlements**: Transitional write owner
+      `shipyard-kit/accounts`; target single-writer
+      `shipyard-kit/billing-service` after shadow reconciliation cutover.
+    - **Usage & Audit**: Idempotent usage metering and tamper-evident audit
+      recording with per-item partial-failure visibility.
+
+    ## Hard Boundary Exclusions
+
+    Core API v1 schemas, parameters, and control-plane decisions strictly
+    exclude payment-channel pricing identifiers, overlay tunnel protocol fields,
+    and AI inference provider model identifiers. Those concerns remain isolated
+    inside dedicated commerce, network-controller, and inference-gateway
+    modules.
+
+    ## Versioning, Deprecation & Sunset Evolution
+
+    All Core API v1 paths evolve additively within `/v1/*`. When an endpoint or
+    field enters deprecation, servers emit RFC 8594 `Deprecation` and `Sunset`
+    response headers alongside `X-Request-Id` to provide an explicit migration
+    window before major-version cutover.
+servers:
+  - url: https://accounts.example.invalid
+    description: Environment-specific Shipyard Core API v1 control-plane origin
+tags:
+  - name: Identity & Tenant
+    description: >-
+      Public JWKS discovery, caller principal resolution, tenant membership
+      listing, tenant context switching with credential re-issuance, and
+      internal S2S token introspection. Write owner: shipyard-kit/accounts.
+  - name: Catalog
+    description: >-
+      Control-plane registry of stable product identifiers, capability
+      definitions, dependency graphs, and API compatibility ranges. Strictly
+      excludes pricing and payment-channel SKUs.
+  - name: Provisioning & Entitlements
+    description: >-
+      Tenant entitlement reads, side-effect-free authorization checks, and
+      monotonic decision_version grants and revocations. Transitional write
+      owner: shipyard-kit/accounts; target single-writer:
+      shipyard-kit/billing-service.
+  - name: Usage & Audit
+    description: >-
+      Idempotent internal usage metering batches, internal audit event
+      ingestion, and tenant-scoped cursor-paginated audit trail queries.
+paths:
+  /.well-known/jwks.json:
+    get:
+      operationId: getJWKS
+      tags: [Identity & Tenant]
+      summary: Fetch public JSON Web Key Set for offline JWT verification
+      description: >-
+        Public discovery endpoint returning active signing public keys with
+        stable `kid` values for key rotation. Clients and product services
+        verify Layer 2 `BearerOIDC` tokens offline against this key set.
+      security: []
+      parameters:
+        - name: If-None-Match
+          in: header
+          required: false
+          description: Conditional request ETag from a prior JWKS fetch.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Current JSON Web Key Set.
+          headers:
+            Cache-Control:
+              description: Public cache directive for JWKS key-set polling.
+              schema:
+                type: string
+            ETag:
+              description: Strong validator over the serialized JWKS payload.
+              schema:
+                type: string
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Deprecation:
+              $ref: '#/components/headers/Deprecation'
+            Sunset:
+              $ref: '#/components/headers/Sunset'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JWKSResponse'
+        '304':
+          description: JWKS unchanged for the supplied If-None-Match ETag.
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/principal:
+    get:
+      operationId: getPrincipal
+      tags: [Identity & Tenant]
+      summary: Resolve the authenticated caller principal and active tenant context
+      description: >-
+        Layer 2 Client / Product endpoint. Returns only the principal, active
+        tenant, roles, scopes, delegation metadata, and token expiry bound to
+        the presented `BearerOIDC` token. Query parameters cannot override the
+        authenticated subject or tenant.
+      security:
+        - BearerOIDC: []
+      responses:
+        '200':
+          description: Active principal context bound to the caller token.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Deprecation:
+              $ref: '#/components/headers/Deprecation'
+            Sunset:
+              $ref: '#/components/headers/Sunset'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrincipalResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/tenants:
+    get:
+      operationId: listTenants
+      tags: [Identity & Tenant]
+      summary: List tenants accessible to the authenticated principal
+      description: >-
+        Layer 2 Client / Product endpoint. Returns a cursor-paginated list of
+        tenants in which the authenticated subject currently holds an active
+        membership.
+      security:
+        - BearerOIDC: []
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Cursor-paginated list of accessible tenants.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Deprecation:
+              $ref: '#/components/headers/Deprecation'
+            Sunset:
+              $ref: '#/components/headers/Sunset'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TenantListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/tenants/{id}/switch:
+    post:
+      operationId: switchTenant
+      tags: [Identity & Tenant]
+      summary: Switch active tenant and re-issue a tenant-scoped credential
+      description: >-
+        Layer 2 Client / Product mutating endpoint. Verifies active membership
+        in target tenant `{id}` and re-issues or re-authorizes a scoped
+        credential bound to the target tenant. Clients must never switch
+        effective tenants via arbitrary headers alone. Requires
+        `Idempotency-Key`; reusing a key with a different payload digest returns
+        `409 Conflict` (`retryable: false`).
+      security:
+        - BearerOIDC: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIDPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TenantSwitchRequest'
+      responses:
+        '200':
+          description: Tenant context switched and scoped credential re-issued.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Idempotency-Replayed:
+              $ref: '#/components/headers/IdempotencyReplayed'
+            Deprecation:
+              $ref: '#/components/headers/Deprecation'
+            Sunset:
+              $ref: '#/components/headers/Sunset'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TenantSwitchResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/tenants/{id}/members:
+    get:
+      operationId: listTenantMembers
+      tags: [Identity & Tenant]
+      summary: List members and core roles of a tenant
+      description: >-
+        Layer 2 Client / Product endpoint. Returns a cursor-paginated list of
+        members belonging to tenant `{id}`. Caller must hold member-read
+        authorization inside `{id}`; cross-tenant queries are rejected.
+      security:
+        - BearerOIDC: []
+      parameters:
+        - $ref: '#/components/parameters/TenantIDPath'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Cursor-paginated list of tenant members.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Deprecation:
+              $ref: '#/components/headers/Deprecation'
+            Sunset:
+              $ref: '#/components/headers/Sunset'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TenantMemberListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/introspect:
+    post:
+      operationId: introspectToken
+      tags: [Identity & Tenant]
+      summary: Introspect token or session liveness and revocation state
+      description: >-
+        Layer 3 Internal S2S endpoint. Verifies real-time token liveness,
+        revocation status, and bound principal claims on sensitive paths where
+        revocation freshness must be stricter than the JWKS cache window.
+      security:
+        - ServiceToken: []
+        - MutualTLS: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IntrospectRequest'
+      responses:
+        '200':
+          description: Token or session introspection result.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Deprecation:
+              $ref: '#/components/headers/Deprecation'
+            Sunset:
+              $ref: '#/components/headers/Sunset'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IntrospectResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/catalog/products:
+    get:
+      operationId: listCatalogProducts
+      tags: [Catalog]
+      summary: List registered platform products and capability metadata
+      description: >-
+        Layer 2 Client / Product endpoint. Returns a cursor-paginated catalog of
+        stable product identifiers, API versions, compatibility ranges,
+        capability bindings, dependency edges, and lifecycle statuses. Pure
+        capability directory with zero pricing or channel SKU fields.
+      security:
+        - BearerOIDC: []
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - name: status
+          in: query
+          required: false
+          description: Optional lifecycle status filter.
+          schema:
+            $ref: '#/components/schemas/CatalogStatus'
+      responses:
+        '200':
+          description: Cursor-paginated list of registered products.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Deprecation:
+              $ref: '#/components/headers/Deprecation'
+            Sunset:
+              $ref: '#/components/headers/Sunset'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogProductListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/catalog/products/{product_id}:
+    get:
+      operationId: getCatalogProduct
+      tags: [Catalog]
+      summary: Fetch a single registered product definition by stable product_id
+      description: >-
+        Layer 2 Client / Product endpoint. Returns a single product's stable
+        identifier, API version, compatibility range, capability IDs,
+        dependencies, conflicts, and lifecycle status for profile assembly and
+        compatibility validation.
+      security:
+        - BearerOIDC: []
+      parameters:
+        - $ref: '#/components/parameters/ProductIDPath'
+      responses:
+        '200':
+          description: Registered product definition.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Deprecation:
+              $ref: '#/components/headers/Deprecation'
+            Sunset:
+              $ref: '#/components/headers/Sunset'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogProduct'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/catalog/capabilities:
+    get:
+      operationId: listCatalogCapabilities
+      tags: [Catalog]
+      summary: List registered platform capabilities and dependency metadata
+      description: >-
+        Layer 2 Client / Product endpoint. Returns a cursor-paginated dictionary
+        of stable capability identifiers, owning products, API versions,
+        compatibility ranges, and dependencies.
+      security:
+        - BearerOIDC: []
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/ProductIDQuery'
+      responses:
+        '200':
+          description: Cursor-paginated list of registered capabilities.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Deprecation:
+              $ref: '#/components/headers/Deprecation'
+            Sunset:
+              $ref: '#/components/headers/Sunset'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogCapabilityListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/tenants/{tid}/entitlements:
+    get:
+      operationId: getTenantEntitlements
+      tags: [Provisioning & Entitlements]
+      summary: Read effective tenant entitlements and quotas
+      description: >-
+        Layer 2 Client / Product endpoint. Returns the tenant's effective
+        entitlement state, allowed actions, structured quotas, validity horizon,
+        entitlement source, and strictly monotonic `decision_version`. Unknown
+        quotas must be omitted rather than defaulted to zero.
+      security:
+        - BearerOIDC: []
+      parameters:
+        - $ref: '#/components/parameters/TenantTIDPath'
+        - $ref: '#/components/parameters/ProductIDQuery'
+      responses:
+        '200':
+          description: Effective tenant entitlement snapshot.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Deprecation:
+              $ref: '#/components/headers/Deprecation'
+            Sunset:
+              $ref: '#/components/headers/Sunset'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TenantEntitlementResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/tenants/{tid}/entitlements:check:
+    post:
+      operationId: checkTenantEntitlement
+      tags: [Provisioning & Entitlements]
+      summary: Evaluate whether a tenant is entitled to perform an action or capability
+      description: >-
+        Layer 2 Client / Product read-only authorization check. Evaluates a
+        requested action or capability against the tenant's active entitlement
+        without mutating state or incurring billing side effects. Returns the
+        allow/deny decision alongside the authoritative `decision_version`.
+      security:
+        - BearerOIDC: []
+      parameters:
+        - $ref: '#/components/parameters/TenantTIDPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EntitlementCheckRequest'
+      responses:
+        '200':
+          description: Entitlement authorization decision.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Deprecation:
+              $ref: '#/components/headers/Deprecation'
+            Sunset:
+              $ref: '#/components/headers/Sunset'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EntitlementCheckResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/internal/entitlements/grants:
+    post:
+      operationId: grantEntitlement
+      tags: [Provisioning & Entitlements]
+      summary: Grant or update a tenant product entitlement
+      description: >-
+        Layer 3 Internal S2S mutating endpoint. Requires `Idempotency-Key` and
+        explicit `tenant_id`. Advances `decision_version` strictly
+        monotonically. Transitional single-writer is `shipyard-kit/accounts`;
+        target single-writer is `shipyard-kit/billing-service` after shadow
+        reconciliation cutover. Reusing `Idempotency-Key` with a mismatched
+        payload digest or submitting a stale decision precondition returns
+        `409 Conflict` (`retryable: false`).
+      security:
+        - ServiceToken: []
+        - MutualTLS: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EntitlementGrantRequest'
+      responses:
+        '200':
+          description: Entitlement granted and decision_version advanced.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Idempotency-Replayed:
+              $ref: '#/components/headers/IdempotencyReplayed'
+            Deprecation:
+              $ref: '#/components/headers/Deprecation'
+            Sunset:
+              $ref: '#/components/headers/Sunset'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EntitlementMutationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/internal/entitlements/revocations:
+    post:
+      operationId: revokeEntitlement
+      tags: [Provisioning & Entitlements]
+      summary: Revoke or suspend a tenant product entitlement
+      description: >-
+        Layer 3 Internal S2S mutating endpoint. Requires `Idempotency-Key` and
+        explicit `tenant_id`. Advances `decision_version` strictly
+        monotonically so out-of-order or late events can never overwrite a
+        newer revocation decision. Reusing `Idempotency-Key` with a mismatched
+        payload digest or submitting a stale version precondition returns
+        `409 Conflict` (`retryable: false`).
+      security:
+        - ServiceToken: []
+        - MutualTLS: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EntitlementRevocationRequest'
+      responses:
+        '200':
+          description: Entitlement revoked or suspended and decision_version advanced.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Idempotency-Replayed:
+              $ref: '#/components/headers/IdempotencyReplayed'
+            Deprecation:
+              $ref: '#/components/headers/Deprecation'
+            Sunset:
+              $ref: '#/components/headers/Sunset'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EntitlementMutationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/internal/usage/events:
+    post:
+      operationId: ingestUsageEvents
+      tags: [Usage & Audit]
+      summary: Ingest a batch of idempotent usage metering events
+      description: >-
+        Layer 3 Internal S2S mutating endpoint. Requires `Idempotency-Key`.
+        Deduplicates events by `(tenant_id, product_id, event_id)` and returns
+        explicit per-item acceptance, deduplication, or rejection status so
+        partial batch failures are never silently swallowed. Reusing
+        `Idempotency-Key` with a different payload digest returns `409 Conflict`
+        (`retryable: false`).
+      security:
+        - ServiceToken: []
+        - MutualTLS: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UsageEventBatchRequest'
+      responses:
+        '200':
+          description: Batch processed with explicit per-item outcomes.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Idempotency-Replayed:
+              $ref: '#/components/headers/IdempotencyReplayed'
+            Deprecation:
+              $ref: '#/components/headers/Deprecation'
+            Sunset:
+              $ref: '#/components/headers/Sunset'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsageEventBatchResponse'
+        '207':
+          description: Partial batch failure with explicit per-item status details.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Idempotency-Replayed:
+              $ref: '#/components/headers/IdempotencyReplayed'
+            Deprecation:
+              $ref: '#/components/headers/Deprecation'
+            Sunset:
+              $ref: '#/components/headers/Sunset'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsageEventBatchResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/internal/audit/events:
+    post:
+      operationId: recordAuditEvent
+      tags: [Usage & Audit]
+      summary: Record a durable tenant audit event
+      description: >-
+        Layer 3 Internal S2S mutating endpoint. Requires `Idempotency-Key` and
+        explicit `tenant_id`. Writes involving money, entitlements, or tenant
+        membership must record a durable audit entry on the critical path or
+        transactional outbox. Reusing `Idempotency-Key` with a different payload
+        digest returns `409 Conflict` (`retryable: false`).
+      security:
+        - ServiceToken: []
+        - MutualTLS: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AuditEventCreateRequest'
+      responses:
+        '201':
+          description: Audit event recorded (or deduplicated by event_id).
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Idempotency-Replayed:
+              $ref: '#/components/headers/IdempotencyReplayed'
+            Deprecation:
+              $ref: '#/components/headers/Deprecation'
+            Sunset:
+              $ref: '#/components/headers/Sunset'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEventWriteResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /v1/tenants/{tid}/audit-events:
+    get:
+      operationId: listTenantAuditEvents
+      tags: [Usage & Audit]
+      summary: Query cursor-paginated audit events for a tenant
+      description: >-
+        Layer 2 Client / Product endpoint. Returns a cursor-paginated audit
+        trail strictly scoped to tenant `{tid}`. Responses must never expose
+        unredacted credentials or internal secret references.
+      security:
+        - BearerOIDC: []
+      parameters:
+        - $ref: '#/components/parameters/TenantTIDPath'
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/ProductIDQuery'
+        - name: actor_id
+          in: query
+          required: false
+          description: Optional filter by actor subject identifier.
+          schema:
+            type: string
+            maxLength: 128
+        - name: action
+          in: query
+          required: false
+          description: Optional exact or prefix filter on audit action name.
+          schema:
+            type: string
+            maxLength: 128
+        - name: from
+          in: query
+          required: false
+          description: Inclusive RFC 3339 lower bound on occurred_at.
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: false
+          description: Exclusive RFC 3339 upper bound on occurred_at.
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Cursor-paginated list of tenant audit events.
+          headers:
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            Deprecation:
+              $ref: '#/components/headers/Deprecation'
+            Sunset:
+              $ref: '#/components/headers/Sunset'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuditEventListResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+components:
+  securitySchemes:
+    BearerOIDC:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >-
+        Layer 2 Client / Product OIDC Bearer JWT verified offline using
+        `GET /.well-known/jwks.json`. Browser/BFF `/api/*` Cookie+CSRF flows are
+        strictly outside Core API v1.
+    ServiceToken:
+      type: http
+      scheme: bearer
+      bearerFormat: ServiceToken
+      description: >-
+        Layer 3 Internal S2S scoped service token for `/v1/internal/*` and
+        `/v1/introspect`. Must never be issued to browsers.
+    MutualTLS:
+      type: mutualTLS
+      description: >-
+        Layer 3 Internal S2S mutual TLS workload identity for `/v1/internal/*`
+        and `/v1/introspect`.
+
+  headers:
+    XRequestId:
+      description: Server correlation identifier matching `error.request_id` on failures.
+      schema:
+        type: string
+    IdempotencyReplayed:
+      description: True when the response was replayed from a previously persisted idempotent execution.
+      schema:
+        type: boolean
+    Deprecation:
+      description: >-
+        RFC 8594 deprecation signal (e.g., `@1767225600` or `true`) emitted when
+        an endpoint or contract version enters its deprecation window.
+      schema:
+        type: string
+    Sunset:
+      description: >-
+        RFC 8594 IMF-fixdate timestamp indicating when a deprecated endpoint or
+        contract version is scheduled for removal.
+      schema:
+        type: string
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: >-
+        Client-supplied opaque idempotency key deduplicated by
+        `(tenant_id, operation, idempotency_key)`. Submitting the same key with
+        a different payload digest returns `409 Conflict` with
+        `retryable: false`.
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: >-
+        Opaque pagination cursor returned as `next_cursor` by a prior list
+        response. Offset pagination is forbidden.
+      schema:
+        type: string
+        maxLength: 512
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Maximum page size (platform default 50, hard maximum 200).
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+    TenantIDPath:
+      name: id
+      in: path
+      required: true
+      description: Target tenant identifier.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+    TenantTIDPath:
+      name: tid
+      in: path
+      required: true
+      description: Target tenant identifier.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+    ProductIDPath:
+      name: product_id
+      in: path
+      required: true
+      description: Stable product identifier in the Core API v1 catalog.
+      schema:
+        type: string
+        pattern: '^[a-z0-9][a-z0-9._-]{0,63}$'
+    ProductIDQuery:
+      name: product_id
+      in: query
+      required: false
+      description: Optional stable product identifier filter.
+      schema:
+        type: string
+        pattern: '^[a-z0-9][a-z0-9._-]{0,63}$'
+
+  responses:
+    BadRequest:
+      description: Malformed request parameters or payload validation failure.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+        Deprecation:
+          $ref: '#/components/headers/Deprecation'
+        Sunset:
+          $ref: '#/components/headers/Sunset'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Unauthorized:
+      description: Missing, invalid, expired, or revoked authentication credential.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+        Deprecation:
+          $ref: '#/components/headers/Deprecation'
+        Sunset:
+          $ref: '#/components/headers/Sunset'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Forbidden:
+      description: Authenticated caller lacks authorization or tenant membership for this resource.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+        Deprecation:
+          $ref: '#/components/headers/Deprecation'
+        Sunset:
+          $ref: '#/components/headers/Sunset'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    NotFound:
+      description: Requested tenant, product, or resource does not exist within caller scope.
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+        Deprecation:
+          $ref: '#/components/headers/Deprecation'
+        Sunset:
+          $ref: '#/components/headers/Sunset'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    Conflict:
+      description: >-
+        State conflict or `Idempotency-Key` reused with a different request
+        payload digest (`retryable: false`).
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+        Deprecation:
+          $ref: '#/components/headers/Deprecation'
+        Sunset:
+          $ref: '#/components/headers/Sunset'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    TooManyRequests:
+      description: "Rate limit exceeded (`retryable: true`)."
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+        Retry-After:
+          description: Seconds to wait before retrying.
+          schema:
+            type: integer
+            minimum: 1
+        Deprecation:
+          $ref: '#/components/headers/Deprecation'
+        Sunset:
+          $ref: '#/components/headers/Sunset'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+    InternalServerError:
+      description: "Unexpected server error (`retryable: true` unless explicitly marked false)."
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+        Deprecation:
+          $ref: '#/components/headers/Deprecation'
+        Sunset:
+          $ref: '#/components/headers/Sunset'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+
+  schemas:
+    ErrorDetail:
+      type: object
+      additionalProperties: false
+      required: [code, message, retryable, request_id, details]
+      properties:
+        code:
+          type: string
+          description: Stable machine-readable error code.
+        message:
+          type: string
+          description: Human-readable error explanation.
+        retryable:
+          type: boolean
+          description: Indicates whether retrying the exact request may succeed (always false on 409 idempotency mismatch).
+        request_id:
+          type: string
+          description: Server-assigned correlation identifier for distributed tracing.
+        details:
+          type: object
+          additionalProperties: true
+          description: Structured diagnostic context (empty object when no extra detail is present).
+
+    ErrorEnvelope:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          $ref: '#/components/schemas/ErrorDetail'
+
+    JWK:
+      type: object
+      required: [kty, kid]
+      additionalProperties: true
+      properties:
+        kty:
+          type: string
+          description: Key type (e.g., RSA, OKP, EC).
+        kid:
+          type: string
+          description: Key identifier used for key rotation.
+        use:
+          type: string
+          description: Public key use (e.g., sig).
+        alg:
+          type: string
+          description: Intended cryptographic signing algorithm.
+        n:
+          type: string
+        e:
+          type: string
+        crv:
+          type: string
+        x:
+          type: string
+        y:
+          type: string
+
+    JWKSResponse:
+      type: object
+      additionalProperties: false
+      required: [keys]
+      properties:
+        keys:
+          type: array
+          items:
+            $ref: '#/components/schemas/JWK'
+
+    DelegationContext:
+      type: object
+      additionalProperties: false
+      required: [actor_id, delegated_by, scopes, expires_at]
+      properties:
+        actor_id:
+          type: string
+          description: Acting subject or service performing the delegated call.
+        delegated_by:
+          type: string
+          description: Original principal that granted the delegation.
+        scopes:
+          type: array
+          items:
+            type: string
+        expires_at:
+          type: string
+          format: date-time
+        reason:
+          type: string
+          maxLength: 500
+
+    PrincipalResponse:
+      type: object
+      additionalProperties: false
+      required: [subject_id, tenant_id, roles, scopes, delegation, expires_at]
+      properties:
+        subject_id:
+          type: string
+        tenant_id:
+          type: string
+        roles:
+          type: array
+          items:
+            type: string
+        scopes:
+          type: array
+          items:
+            type: string
+        delegation:
+          oneOf:
+            - $ref: '#/components/schemas/DelegationContext'
+            - type: "null"
+        expires_at:
+          type: string
+          format: date-time
+
+    TenantSummary:
+      type: object
+      additionalProperties: false
+      required: [tenant_id, slug, display_name, kind, status, roles, created_at, updated_at]
+      properties:
+        tenant_id:
+          type: string
+        slug:
+          type: string
+        display_name:
+          type: string
+        kind:
+          type: string
+          enum: [personal, team, enterprise]
+        status:
+          type: string
+          enum: [active, suspended, archived]
+        roles:
+          type: array
+          items:
+            type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    TenantListResponse:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor, has_more]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TenantSummary'
+        next_cursor:
+          type: [string, "null"]
+        has_more:
+          type: boolean
+
+    TenantSwitchRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        requested_scopes:
+          type: array
+          items:
+            type: string
+        reason:
+          type: string
+          maxLength: 500
+
+    TenantSwitchResponse:
+      type: object
+      additionalProperties: false
+      required: [principal, access_token, token_type, expires_at, reissued]
+      properties:
+        principal:
+          $ref: '#/components/schemas/PrincipalResponse'
+        access_token:
+          type: string
+          description: Newly re-issued credential scoped exclusively to the target tenant.
+        token_type:
+          type: string
+          const: Bearer
+        expires_at:
+          type: string
+          format: date-time
+        reissued:
+          type: boolean
+          const: true
+
+    TenantMember:
+      type: object
+      additionalProperties: false
+      required: [subject_id, tenant_id, roles, status, joined_at, updated_at]
+      properties:
+        subject_id:
+          type: string
+        tenant_id:
+          type: string
+        roles:
+          type: array
+          items:
+            type: string
+        status:
+          type: string
+          enum: [active, invited, suspended, removed]
+        joined_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    TenantMemberListResponse:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor, has_more]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TenantMember'
+        next_cursor:
+          type: [string, "null"]
+        has_more:
+          type: boolean
+
+    IntrospectRequest:
+      type: object
+      additionalProperties: false
+      required: [token]
+      properties:
+        token:
+          type: string
+          minLength: 1
+        token_type_hint:
+          type: string
+          enum: [access_token, session_token]
+        tenant_id:
+          type: string
+          description: Optional explicit tenant assertion checked against token claims.
+
+    IntrospectResponse:
+      type: object
+      additionalProperties: false
+      required: [active]
+      properties:
+        active:
+          type: boolean
+        subject_id:
+          type: string
+        tenant_id:
+          type: string
+        roles:
+          type: array
+          items:
+            type: string
+        scopes:
+          type: array
+          items:
+            type: string
+        delegation:
+          oneOf:
+            - $ref: '#/components/schemas/DelegationContext'
+            - type: "null"
+        expires_at:
+          type: string
+          format: date-time
+        revoked_at:
+          type: [string, "null"]
+          format: date-time
+
+    CatalogStatus:
+      type: string
+      enum: [active, deprecated, retired]
+
+    CatalogDependency:
+      type: object
+      additionalProperties: false
+      required: [target_id, kind, compatibility_range, required]
+      properties:
+        target_id:
+          type: string
+          description: Stable product_id or capability_id of the dependency.
+        kind:
+          type: string
+          enum: [product, capability]
+        compatibility_range:
+          type: string
+          description: SemVer compatibility constraint (e.g., >=1.0.0 <2.0.0).
+        required:
+          type: boolean
+
+    CatalogProduct:
+      type: object
+      additionalProperties: false
+      required: [product_id, api_version, compatibility_range, capability_ids, dependencies, status]
+      properties:
+        product_id:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9._-]{0,63}$'
+        display_name:
+          type: string
+        api_version:
+          type: string
+        compatibility_range:
+          type: string
+        capability_ids:
+          type: array
+          items:
+            type: string
+        dependencies:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogDependency'
+        conflicts:
+          type: array
+          items:
+            type: string
+        status:
+          $ref: '#/components/schemas/CatalogStatus'
+
+    CatalogProductListResponse:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor, has_more]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogProduct'
+        next_cursor:
+          type: [string, "null"]
+        has_more:
+          type: boolean
+
+    CatalogCapability:
+      type: object
+      additionalProperties: false
+      required: [capability_id, product_id, api_version, compatibility_range, dependencies]
+      properties:
+        capability_id:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9._:-]{0,127}$'
+        product_id:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9._-]{0,63}$'
+        api_version:
+          type: string
+        compatibility_range:
+          type: string
+        dependencies:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogDependency'
+        status:
+          $ref: '#/components/schemas/CatalogStatus'
+
+    CatalogCapabilityListResponse:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor, has_more]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogCapability'
+        next_cursor:
+          type: [string, "null"]
+        has_more:
+          type: boolean
+
+    EntitlementStatus:
+      type: string
+      enum: [active, trialing, grace, paused, suspended, revoked, inactive]
+
+    EntitlementSource:
+      type: string
+      enum: [subscription, trial, whitelist, admin_grant, self_hosted, system]
+
+    QuotaAllowance:
+      type: object
+      additionalProperties: false
+      required: [unit]
+      properties:
+        limit:
+          type: [integer, "null"]
+          format: int64
+          minimum: 0
+          description: Configured quota ceiling; null denotes unlimited rather than zero.
+        remaining:
+          type: [integer, "null"]
+          format: int64
+          minimum: 0
+          description: Remaining quota in the current window; omitted or null when unknown/unlimited.
+        unit:
+          type: string
+          description: Unit of measurement (e.g., bytes, requests, seats, seconds).
+        reset_at:
+          type: [string, "null"]
+          format: date-time
+
+    TenantEntitlementResponse:
+      type: object
+      additionalProperties: false
+      required: [tenant_id, status, allowed_actions, quotas, valid_until, source, decision_version]
+      properties:
+        tenant_id:
+          type: string
+        product_id:
+          type: [string, "null"]
+          pattern: '^[a-z0-9][a-z0-9._-]{0,63}$'
+        status:
+          $ref: '#/components/schemas/EntitlementStatus'
+        allowed_actions:
+          type: array
+          items:
+            type: string
+        quotas:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/QuotaAllowance'
+        valid_until:
+          type: [string, "null"]
+          format: date-time
+        source:
+          $ref: '#/components/schemas/EntitlementSource'
+        decision_version:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Strictly monotonically increasing entitlement decision revision.
+        evaluated_at:
+          type: string
+          format: date-time
+
+    EntitlementCheckRequest:
+      type: object
+      additionalProperties: false
+      required: [product_id, action]
+      properties:
+        product_id:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9._-]{0,63}$'
+        action:
+          type: string
+          minLength: 1
+          maxLength: 128
+        resource_id:
+          type: string
+          maxLength: 256
+        quota_key:
+          type: string
+          maxLength: 128
+        requested_quantity:
+          type: integer
+          format: int64
+          minimum: 0
+        context:
+          type: object
+          additionalProperties: true
+
+    EntitlementCheckResponse:
+      type: object
+      additionalProperties: false
+      required: [allowed, reason_code, tenant_id, product_id, action, status, allowed_actions, quotas, valid_until, source, decision_version]
+      properties:
+        allowed:
+          type: boolean
+        reason_code:
+          type: string
+          enum:
+            - allowed
+            - entitlement_inactive
+            - action_not_allowed
+            - quota_exceeded
+            - entitlement_expired
+            - entitlement_revoked
+        tenant_id:
+          type: string
+        product_id:
+          type: string
+        action:
+          type: string
+        status:
+          $ref: '#/components/schemas/EntitlementStatus'
+        allowed_actions:
+          type: array
+          items:
+            type: string
+        quotas:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/QuotaAllowance'
+        valid_until:
+          type: [string, "null"]
+          format: date-time
+        source:
+          $ref: '#/components/schemas/EntitlementSource'
+        decision_version:
+          type: integer
+          format: int64
+          minimum: 1
+
+    EntitlementGrantRequest:
+      type: object
+      additionalProperties: false
+      required: [tenant_id, product_id, source, allowed_actions, actor_id, reason, request_id]
+      properties:
+        tenant_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        product_id:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9._-]{0,63}$'
+        source:
+          $ref: '#/components/schemas/EntitlementSource'
+        status:
+          type: string
+          enum: [active, trialing, grace]
+          default: active
+        allowed_actions:
+          type: array
+          items:
+            type: string
+        quotas:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/QuotaAllowance'
+        valid_until:
+          type: [string, "null"]
+          format: date-time
+        expected_min_decision_version:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Optional optimistic concurrency lower bound on decision_version.
+        actor_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+        request_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+
+    EntitlementRevocationRequest:
+      type: object
+      additionalProperties: false
+      required: [tenant_id, product_id, source, actor_id, reason, request_id]
+      properties:
+        tenant_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        product_id:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9._-]{0,63}$'
+        source:
+          $ref: '#/components/schemas/EntitlementSource'
+        target_status:
+          type: string
+          enum: [revoked, suspended, paused]
+          default: revoked
+        expected_min_decision_version:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Optional optimistic concurrency guard; late events with lower versions cannot overwrite a newer revocation.
+        effective_at:
+          type: string
+          format: date-time
+        actor_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+        request_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+
+    EntitlementMutationResponse:
+      type: object
+      additionalProperties: false
+      required: [tenant_id, product_id, status, allowed_actions, quotas, valid_until, source, decision_version, updated_at]
+      properties:
+        tenant_id:
+          type: string
+        product_id:
+          type: string
+        status:
+          $ref: '#/components/schemas/EntitlementStatus'
+        allowed_actions:
+          type: array
+          items:
+            type: string
+        quotas:
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/QuotaAllowance'
+        valid_until:
+          type: [string, "null"]
+          format: date-time
+        source:
+          $ref: '#/components/schemas/EntitlementSource'
+        decision_version:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Strictly monotonically increasing decision_version after applying this mutation.
+        updated_at:
+          type: string
+          format: date-time
+
+    UsageEvent:
+      type: object
+      additionalProperties: false
+      required: [event_id, tenant_id, product_id, actor_id, source, unit, quantity, occurred_at, request_id]
+      properties:
+        event_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        tenant_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        product_id:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9._-]{0,63}$'
+        actor_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        source:
+          type: string
+          minLength: 1
+          maxLength: 128
+        unit:
+          type: string
+          minLength: 1
+          maxLength: 64
+        quantity:
+          type: number
+          minimum: 0
+        occurred_at:
+          type: string
+          format: date-time
+        request_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        dimensions:
+          type: object
+          additionalProperties:
+            type: string
+
+    UsageEventBatchRequest:
+      type: object
+      additionalProperties: false
+      required: [events]
+      properties:
+        events:
+          type: array
+          minItems: 1
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/UsageEvent'
+
+    UsageEventItemResult:
+      type: object
+      additionalProperties: false
+      required: [event_id, status]
+      properties:
+        event_id:
+          type: string
+        status:
+          type: string
+          enum: [accepted, duplicate, rejected]
+        error:
+          oneOf:
+            - $ref: '#/components/schemas/ErrorDetail'
+            - type: "null"
+
+    UsageEventBatchResponse:
+      type: object
+      additionalProperties: false
+      required: [accepted_count, duplicate_count, rejected_count, results]
+      properties:
+        accepted_count:
+          type: integer
+          minimum: 0
+        duplicate_count:
+          type: integer
+          minimum: 0
+        rejected_count:
+          type: integer
+          minimum: 0
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/UsageEventItemResult'
+
+    AuditEventCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [event_id, tenant_id, product_id, actor_id, source, occurred_at, request_id]
+      properties:
+        event_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        tenant_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        product_id:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9._-]{0,63}$'
+        actor_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        source:
+          type: string
+          minLength: 1
+          maxLength: 128
+        action:
+          type: string
+          maxLength: 128
+        target_id:
+          type: string
+          maxLength: 128
+        reason:
+          type: string
+          maxLength: 500
+        occurred_at:
+          type: string
+          format: date-time
+        request_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        before:
+          type: [object, "null"]
+          additionalProperties: true
+        after:
+          type: [object, "null"]
+          additionalProperties: true
+        metadata:
+          type: object
+          additionalProperties: true
+
+    AuditEventWriteResponse:
+      type: object
+      additionalProperties: false
+      required: [event_id, tenant_id, status, recorded_at]
+      properties:
+        event_id:
+          type: string
+        tenant_id:
+          type: string
+        status:
+          type: string
+          enum: [recorded, duplicate]
+        recorded_at:
+          type: string
+          format: date-time
+
+    AuditEvent:
+      type: object
+      additionalProperties: false
+      required: [event_id, tenant_id, product_id, actor_id, source, occurred_at, request_id]
+      properties:
+        event_id:
+          type: string
+        tenant_id:
+          type: string
+        product_id:
+          type: string
+        actor_id:
+          type: string
+        source:
+          type: string
+        action:
+          type: string
+        target_id:
+          type: string
+        reason:
+          type: string
+        occurred_at:
+          type: string
+          format: date-time
+        recorded_at:
+          type: string
+          format: date-time
+        request_id:
+          type: string
+        before:
+          type: [object, "null"]
+          additionalProperties: true
+        after:
+          type: [object, "null"]
+          additionalProperties: true
+        metadata:
+          type: object
+          additionalProperties: true
+
+    AuditEventListResponse:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor, has_more]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditEvent'
+        next_cursor:
+          type: [string, "null"]
+        has_more:
+          type: boolean
