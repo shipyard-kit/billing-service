@@ -240,3 +240,10 @@ UNION ALL SELECT pg_get_functiondef(p.oid) FROM pg_proc p WHERE pronamespace='pu
 		t.Fatal("Billing accepted a dirty checkpoint")
 	}
 }
+
+// verifyNativeRuntime checks the owned catalog and common native checkpoint
+// without SQL repair or business-row reads.
+func verifyNativeRuntime(ctx context.Context, db *sql.DB) error {
+	_, err := verifyNativeRuntimeCheckpoint(ctx, db)
+	return err
+}

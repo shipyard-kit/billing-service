@@ -3,7 +3,7 @@
 > **Status**: 🟢 P0 / P1 / P1.5 / F0 已上线 · ⬜ P2 / P3 / F1 未开工
 > **Date**: 2026-07-11(立项)· **2026-07-22(最近一次状态核对)**
 > **设计文档**: [docs/stripe-billing-integration-plan.md](../stripe-billing-integration-plan.md)(总体设计)· [docs/open-platform-finops-control-plane.md](../open-platform-finops-control-plane.md)(FinOps 上位蓝图)
-> **跨仓**: accounts(`ai-workspace-services/accounts`,收入/权益侧)· 本仓 billing-service(用量/成本侧)· playbooks(`ai-workspace-infra/playbooks` → 合入 `x-evor/playbooks`,部署)
+> **跨仓**: accounts(`shipyard-kit/accounts`,收入/权益侧)· 本仓 billing-service(用量/成本侧)· playbooks(`cloud-neutral-infra/playbooks`,部署)
 > **本文定位**: 交接用的**单一事实来源**。上半部分是当前状态与接手指南,下半部分保留立项与演进的历史记录。
 
 ---
@@ -29,10 +29,10 @@
 
 | 阶段 | 内容 | 状态 | 落地 PR |
 |---|---|---|---|
-| **P0** | prod Stripe 密钥接线(Vault→CI→app.env) | ✅ **已上线**(sandbox) | accounts [#18](https://github.com/ai-workspace-services/accounts/pull/18) [#20](https://github.com/ai-workspace-services/accounts/pull/20) [#22](https://github.com/ai-workspace-services/accounts/pull/22);playbooks [#121](https://github.com/ai-workspace-infra/playbooks/pull/121) |
-| **P1** | `billing_plans` 目录 + `stripe_webhook_events` 审计去重 + entitlement sync | ✅ **已上线** | accounts [#19](https://github.com/ai-workspace-services/accounts/pull/19) |
-| **P1.5** | 欠费 3 天 → suspended + agent sync 断流 + 人工清欠恢复 | ✅ **已上线** | accounts [#30](https://github.com/ai-workspace-services/accounts/pull/30);本仓 [#11](https://github.com/ai-workspace-services/billing-service/pull/11) |
-| **F0** | 多云成本 SDK 集成(AWS CostExplorer / GCP BigQuery / Azure Consumption) | ✅ **代码已合并**(凭据接线待核实,见 §四.3) | 本仓 [#6](https://github.com/ai-workspace-services/billing-service/pull/6) [#8](https://github.com/ai-workspace-services/billing-service/pull/8) |
+| **P0** | prod Stripe 密钥接线(Vault→CI→app.env) | ✅ **已上线**(sandbox) | accounts [#18](https://github.com/shipyard-kit/accounts/pull/18) [#20](https://github.com/shipyard-kit/accounts/pull/20) [#22](https://github.com/shipyard-kit/accounts/pull/22);playbooks [#121](https://github.com/cloud-neutral-infra/playbooks/pull/121) |
+| **P1** | `billing_plans` 目录 + `stripe_webhook_events` 审计去重 + entitlement sync | ✅ **已上线** | accounts [#19](https://github.com/shipyard-kit/accounts/pull/19) |
+| **P1.5** | 欠费 3 天 → suspended + agent sync 断流 + 人工清欠恢复 | ✅ **已上线** | accounts [#30](https://github.com/shipyard-kit/accounts/pull/30);本仓 [#11](https://github.com/shipyard-kit/billing-service/pull/11) |
+| **F0** | 多云成本 SDK 集成(AWS CostExplorer / GCP BigQuery / Azure Consumption) | ✅ **代码已合并**(凭据接线待核实,见 §四.3) | 本仓 [#6](https://github.com/shipyard-kit/billing-service/pull/6) [#8](https://github.com/shipyard-kit/billing-service/pull/8) |
 | **P2** | 7天低用量退款 + 升降级 proration + console 定价页 + 注销联动 | ⬜ **未开工** | — |
 | **P3** | reconcile-stripe 对账 job + `GET /v1/usage/window` + 指标 | ⬜ **未开工** | — |
 | **F1** | 成本×收入对账报表(毛利 / 单位成本校准定价) | ⬜ **未开工** | — |
@@ -80,7 +80,7 @@ install.svc.plus:/opt/cloud-neutral/accounts/managed/prod/env/app.env → 容器
 
 1. Dashboard 切 Live mode → 拿 `sk_live_*`;建正式 webhook(URL 不变,勾同样 6 个事件)→ `whsec_*`
 2. `vault kv patch kv/billing-service PROD_STRIPE_SECRET_KEY='…' PROD_STRIPE_WEBHOOK_SECRET='…'`
-3. `gh variable set STRIPE_MODE -R ai-workspace-services/accounts -b prod`
+3. `gh variable set STRIPE_MODE -R shipyard-kit/accounts -b prod`
 4. 重跑 deploy → CI 自动读 PROD_* 对
 5. 回滚 = `STRIPE_MODE` 改回 `sandbox` + 重跑 deploy
 
@@ -169,7 +169,7 @@ accounts 的 CI 已改为 `main→uat`、`release/**` 或 `v*` tag→prod(accoun
 
 ## 补充调研(2026-07-11 下午:xray-exporter ↔ 生命周期)
 
-- **绑定**:注册即绑定(`users.ProxyUUID`→xray client UUID,agent 每 syncInterval 拉 `/api/agent-server/v1/users` 仅 Active 用户渲染 xray 配置);xray-exporter(cloud-neutral-toolkit 仓)轮询 xray 计数 + `/api/internal/network/identities` 富化 → snapshots → 本仓 collect-and-rate。
+- **绑定**:注册即绑定(`users.ProxyUUID`→xray client UUID,agent 每 syncInterval 拉 `/api/agent-server/v1/users` 仅 Active 用户渲染 xray 配置);xray-exporter(独立采集组件仓)轮询 xray 计数 + `/api/internal/network/identities` 富化 → snapshots → 本仓 collect-and-rate。
 - **暂停**:唯一真机制=admin `pauseUser`(Active=false → agent sync 断流 + identities 停归属),纯手动;billing-service 的 `arrears→throttled` 无消费者、`SuspendState` 无人置 suspended;策略通道(`/api/internal/policy` + policy_snapshots)无生产者无消费者,空转。
 - **结论**:欠费→执行缺最后一公里,新增 **P1.5**(suspend 状态迁移 + agent users/identities 过滤,复用现成 sync 通道断流);throttle 真限速 xray 不原生支持,降级为预警。详见设计文档 §1.5。
 - **节点侧实勘**(tky-proxy.svc.plus,`ssh admin@`):systemd 跑 `xray-tcp.service` + `xray-exporter-tcp/xhttp.service` 二实例(`-l 127.0.0.1:8080/8081 -e 127.0.0.1:18080/18081 -p /var/log/xray/access.log`)+ `agent-svc-plus.service`(`/etc/agent/account-agent.yaml`);控制面(accounts/billing/Vault/PG)全在 install.svc.plus。
@@ -182,7 +182,7 @@ accounts 的 CI 已改为 `main→uat`、`release/**` 或 `v*` tag→prod(accoun
   > ⚠️ **实际未按此实现**:本仓消费者从未落地,P1.5 走了直接轮询。见 §四.1。
 - **Vault 路径定型**:Stripe 密钥归 `kv/billing-service`(STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET),与 accounts OAuth 密钥分域。
   > 实际实现时进一步细化为 `SANDBOX_STRIPE_*` / `PROD_STRIPE_*` 两对,由 `STRIPE_MODE` 整对切换。见 §三.2。
-- P1 实现进度见 accounts [#19](https://github.com/ai-workspace-services/accounts/pull/19)(目录/审计/entitlement sync/PGMQ 生产者,测试全绿)。
+- P1 实现进度见 accounts [#19](https://github.com/shipyard-kit/accounts/pull/19)(目录/审计/entitlement sync/PGMQ 生产者,测试全绿)。
 
 ## 扩版(2026-07-12):并入成本侧 FinOps
 

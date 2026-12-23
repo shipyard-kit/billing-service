@@ -22,7 +22,7 @@
 
 ## 2. 运行入口与模块装配
 
-唯一进程入口是 [cmd/billing-service/main.go](/Users/shenlan/workspaces/cloud-neutral-toolkit/billing-service/cmd/billing-service/main.go)。
+唯一进程入口是 [cmd/billing-service/main.go](../cmd/billing-service/main.go)。
 
 启动顺序：
 

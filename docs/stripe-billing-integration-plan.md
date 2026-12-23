@@ -52,7 +52,7 @@
       │    每 syncInterval 拉 /api/agent-server/v1/users(仅 Active 用户)
       │    → 渲染 xray config clients(UUID+email)→ 重启 xray   【绑定=注册即绑定】
       │
-      └─ xray-exporter(cloud-neutral-toolkit 仓库)
+      └─ xray-exporter(独立采集组件仓库)
            轮询 Xray 流量计数(per-email)
            + /api/internal/network/identities(仅 Active,email→uuid)做身份富化
            → /v1/snapshots/window(Bearer INTERNAL_SERVICE_TOKEN)
