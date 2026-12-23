@@ -34,6 +34,7 @@ type Service struct {
 	source                 windowSource
 	repo                   repository.Repository
 	poolResolver           *NodePoolResolver
+	profileCache           *billingProfileCache
 	log                    *slog.Logger
 	shadowHighSpeedBytes   *atomic.Int64
 	shadowHighSpeedCounter metric.Int64Counter
@@ -62,6 +63,7 @@ func New(cfg config.Config, source windowSource, repo repository.Repository) *Se
 		source:                 source,
 		repo:                   repo,
 		poolResolver:           NewNodePoolResolver(reader, defaultPoolCacheTTL, logger),
+		profileCache:           newBillingProfileCache(defaultBillingProfileCacheTTL, defaultBillingProfileCacheMaxEntries),
 		log:                    logger,
 		shadowHighSpeedBytes:   &atomic.Int64{},
 		shadowHighSpeedCounter: shadowCounter,
@@ -369,6 +371,7 @@ func (s *Service) withRepo(repo repository.Repository) *Service {
 		source:                 s.source,
 		repo:                   repo,
 		poolResolver:           s.poolResolver,
+		profileCache:           s.profileCache,
 		log:                    s.log,
 		shadowHighSpeedBytes:   s.shadowHighSpeedBytes,
 		shadowHighSpeedCounter: s.shadowHighSpeedCounter,
@@ -418,18 +421,21 @@ func (s *Service) processSampleLocked(ctx context.Context, snapshot model.Snapsh
 	}
 
 	totalBytes := deltaUplink + deltaDownlink
-	profile, err := s.repo.GetBillingProfile(ctx, sample.UUID)
+	profile, err := s.getBillingProfile(ctx, sample.UUID)
 	if err != nil {
 		return false, fmt.Errorf("get billing profile %s: %w", sample.UUID, err)
 	}
 	effectivePricing := resolvePricing(profile, s.cfg)
 	routingPool := s.resolveRoutingPool(ctx, storageNodeID, snapshot.RoutingPool)
+	var quota *model.QuotaState
+	quotaLoaded := false
 	if checkpoint != nil && totalBytes == 0 && routingPool != PoolCustomDedicated &&
 		minuteStart.After(checkpoint.LastSeenAt.UTC().Truncate(time.Minute)) {
-		quota, err := s.repo.GetQuotaState(ctx, sample.UUID)
+		quota, err = s.repo.GetQuotaState(ctx, sample.UUID)
 		if err != nil {
 			return false, fmt.Errorf("get quota state %s: %w", sample.UUID, err)
 		}
+		quotaLoaded = true
 		if quota != nil && (!effectivePricing.isPaused || quota.ProxyAccessState == "paused") {
 			if err := s.upsertSampleCheckpoint(ctx, storageNodeID, sample, snapshot.CollectedAt, resetEpoch); err != nil {
 				return false, fmt.Errorf("upsert checkpoint %s: %w", sample.UUID, err)
@@ -457,8 +463,7 @@ func (s *Service) processSampleLocked(ctx context.Context, snapshot model.Snapsh
 		SourceRevision: effectivePricing.pricingRuleVersion,
 	}
 
-	var quota *model.QuotaState
-	if ratingStatus != "exempt" {
+	if ratingStatus != "exempt" && !quotaLoaded {
 		// Reconcile any expired reset before storing this sample, so rollover
 		// does not count the new bucket and then charge it a second time.
 		quota, err = s.repo.GetQuotaState(ctx, sample.UUID)
@@ -492,6 +497,13 @@ func (s *Service) processSampleLocked(ctx context.Context, snapshot model.Snapsh
 	}
 
 	return true, nil
+}
+
+func (s *Service) getBillingProfile(ctx context.Context, accountUUID string) (*model.BillingProfile, error) {
+	if s.profileCache == nil {
+		return s.repo.GetBillingProfile(ctx, accountUUID)
+	}
+	return s.profileCache.Get(ctx, s.repo, accountUUID)
 }
 
 func (s *Service) resolveRoutingPool(ctx context.Context, storageNodeID, snapshotRoutingPool string) string {
