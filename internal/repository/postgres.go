@@ -73,11 +73,6 @@ func (p *Postgres) UpsertCheckpoint(ctx context.Context, checkpoint model.Checkp
 }
 
 func (p *Postgres) UpsertMinuteBucket(ctx context.Context, bucket model.MinuteBucket) (bool, error) {
-	existed, err := p.minuteBucketExists(ctx, bucket)
-	if err != nil {
-		return false, err
-	}
-
 	const query = `
 		INSERT INTO traffic_minute_buckets (
 			bucket_start, node_id, account_uuid, region, line_code, routing_pool, uplink_bytes, downlink_bytes, total_bytes, multiplier, rating_status, source_revision
@@ -90,8 +85,10 @@ func (p *Postgres) UpsertMinuteBucket(ctx context.Context, bucket model.MinuteBu
 			multiplier = EXCLUDED.multiplier,
 			rating_status = EXCLUDED.rating_status,
 			source_revision = EXCLUDED.source_revision,
-			updated_at = now()`
-	_, err = p.db.ExecContext(ctx, query,
+			updated_at = now()
+		RETURNING (xmax = 0)`
+	var inserted bool
+	err := p.db.QueryRowContext(ctx, query,
 		bucket.BucketStart.UTC(),
 		bucket.NodeID,
 		bucket.AccountUUID,
@@ -104,38 +101,14 @@ func (p *Postgres) UpsertMinuteBucket(ctx context.Context, bucket model.MinuteBu
 		bucket.Multiplier,
 		bucket.RatingStatus,
 		bucket.SourceRevision,
-	)
-	return existed, err
-}
-
-func (p *Postgres) minuteBucketExists(ctx context.Context, bucket model.MinuteBucket) (bool, error) {
-	const query = `
-		SELECT 1
-		FROM traffic_minute_buckets
-		WHERE bucket_start = $1 AND node_id = $2 AND account_uuid = $3 AND region = $4 AND line_code = $5`
-	var marker int
-	err := p.db.QueryRowContext(ctx, query,
-		bucket.BucketStart.UTC(),
-		bucket.NodeID,
-		bucket.AccountUUID,
-		bucket.Region,
-		bucket.LineCode,
-	).Scan(&marker)
+	).Scan(&inserted)
 	if err != nil {
-		if err == sql.ErrNoRows {
-			return false, nil
-		}
 		return false, err
 	}
-	return true, nil
+	return !inserted, nil
 }
 
 func (p *Postgres) UpsertLedger(ctx context.Context, entry model.LedgerEntry) (bool, error) {
-	existed, err := p.ledgerExists(ctx, entry.ID)
-	if err != nil {
-		return false, err
-	}
-
 	const query = `
 		INSERT INTO billing_ledger (
 			id, account_uuid, bucket_start, bucket_end, entry_type, rated_bytes, amount_delta, balance_after, pricing_rule_version
@@ -144,8 +117,10 @@ func (p *Postgres) UpsertLedger(ctx context.Context, entry model.LedgerEntry) (b
 			rated_bytes = EXCLUDED.rated_bytes,
 			amount_delta = EXCLUDED.amount_delta,
 			balance_after = EXCLUDED.balance_after,
-			pricing_rule_version = EXCLUDED.pricing_rule_version`
-	_, err = p.db.ExecContext(ctx, query,
+			pricing_rule_version = EXCLUDED.pricing_rule_version
+		RETURNING (xmax = 0)`
+	var inserted bool
+	err := p.db.QueryRowContext(ctx, query,
 		entry.ID,
 		entry.AccountUUID,
 		entry.BucketStart.UTC(),
@@ -155,20 +130,11 @@ func (p *Postgres) UpsertLedger(ctx context.Context, entry model.LedgerEntry) (b
 		entry.AmountDelta,
 		entry.BalanceAfter,
 		entry.PricingRuleVersion,
-	)
-	return existed, err
-}
-
-func (p *Postgres) ledgerExists(ctx context.Context, id string) (bool, error) {
-	var marker int
-	err := p.db.QueryRowContext(ctx, `SELECT 1 FROM billing_ledger WHERE id = $1`, id).Scan(&marker)
+	).Scan(&inserted)
 	if err != nil {
-		if err == sql.ErrNoRows {
-			return false, nil
-		}
 		return false, err
 	}
-	return true, nil
+	return !inserted, nil
 }
 
 func (p *Postgres) GetQuotaState(ctx context.Context, accountUUID string) (*model.QuotaState, error) {

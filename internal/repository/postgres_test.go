@@ -93,17 +93,18 @@ func openStubPostgres(t *testing.T, fixture *stubDBFixture) *Postgres {
 }
 
 func TestPostgresUpsertMinuteBucketPersistsRoutingPool(t *testing.T) {
+	inserted := true
 	fixture := &stubDBFixture{
 		queryHandler: func(query string, _ []driver.Value) ([]string, [][]driver.Value, error) {
-			if strings.Contains(query, "FROM traffic_minute_buckets") {
-				return []string{"marker"}, nil, nil
+			if strings.Contains(query, "INSERT INTO traffic_minute_buckets") {
+				return []string{"inserted"}, [][]driver.Value{{inserted}}, nil
 			}
 			return nil, nil, nil
 		},
 	}
 	pg := openStubPostgres(t, fixture)
 
-	existed, err := pg.UpsertMinuteBucket(context.Background(), model.MinuteBucket{
+	bucket := model.MinuteBucket{
 		BucketStart:    time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC),
 		NodeID:         "prod:jp-xconnect-pro-01.svc.plus",
 		AccountUUID:    "11111111-1111-1111-1111-111111111111",
@@ -114,22 +115,93 @@ func TestPostgresUpsertMinuteBucketPersistsRoutingPool(t *testing.T) {
 		Multiplier:     1.0,
 		RatingStatus:   "rated",
 		SourceRevision: "v1",
-	})
+	}
+
+	existed, err := pg.UpsertMinuteBucket(context.Background(), bucket)
 	if err != nil {
-		t.Fatalf("UpsertMinuteBucket: %v", err)
+		t.Fatalf("UpsertMinuteBucket insert: %v", err)
 	}
 	if existed {
-		t.Fatalf("expected existed=false")
+		t.Fatalf("expected existed=false on insert")
 	}
-	if len(fixture.execs) != 1 {
-		t.Fatalf("expected 1 exec, got %d", len(fixture.execs))
+	if len(fixture.execs) != 0 {
+		t.Fatalf("expected 0 execs, got %d", len(fixture.execs))
 	}
-	exec := fixture.execs[0]
-	if !strings.Contains(exec.query, "routing_pool") {
-		t.Fatalf("expected routing_pool in insert query: %s", exec.query)
+	if len(fixture.queries) != 1 {
+		t.Fatalf("expected single atomic query (no pre-SELECT), got %d", len(fixture.queries))
 	}
-	if got := exec.args[5]; got != "Pro-EC2-Pool" {
+	q := fixture.queries[0]
+	if !strings.Contains(q.query, "routing_pool") || !strings.Contains(q.query, "RETURNING (xmax = 0)") {
+		t.Fatalf("expected routing_pool and RETURNING (xmax = 0) in upsert query: %s", q.query)
+	}
+	if got := q.args[5]; got != "Pro-EC2-Pool" {
 		t.Fatalf("expected routing_pool arg Pro-EC2-Pool, got %v", got)
+	}
+
+	inserted = false
+	existed, err = pg.UpsertMinuteBucket(context.Background(), bucket)
+	if err != nil {
+		t.Fatalf("UpsertMinuteBucket update: %v", err)
+	}
+	if !existed {
+		t.Fatalf("expected existed=true on conflict update")
+	}
+	if len(fixture.queries) != 2 {
+		t.Fatalf("expected 2 total queries (no pre-SELECT), got %d", len(fixture.queries))
+	}
+}
+
+func TestPostgresUpsertLedgerReturnsExistedAtomically(t *testing.T) {
+	inserted := true
+	fixture := &stubDBFixture{
+		queryHandler: func(query string, _ []driver.Value) ([]string, [][]driver.Value, error) {
+			if strings.Contains(query, "INSERT INTO billing_ledger") {
+				return []string{"inserted"}, [][]driver.Value{{inserted}}, nil
+			}
+			return nil, nil, nil
+		},
+	}
+	pg := openStubPostgres(t, fixture)
+
+	entry := model.LedgerEntry{
+		ID:                 "ledger-1",
+		AccountUUID:        "11111111-1111-1111-1111-111111111111",
+		BucketStart:        time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC),
+		BucketEnd:          time.Date(2026, 11, 21, 10, 1, 0, 0, time.UTC),
+		EntryType:          "traffic_charge",
+		RatedBytes:         300,
+		AmountDelta:        0,
+		BalanceAfter:       0,
+		PricingRuleVersion: "v1",
+	}
+
+	existed, err := pg.UpsertLedger(context.Background(), entry)
+	if err != nil {
+		t.Fatalf("UpsertLedger insert: %v", err)
+	}
+	if existed {
+		t.Fatalf("expected existed=false on insert")
+	}
+	if len(fixture.execs) != 0 {
+		t.Fatalf("expected 0 execs, got %d", len(fixture.execs))
+	}
+	if len(fixture.queries) != 1 {
+		t.Fatalf("expected single atomic query (no pre-SELECT), got %d", len(fixture.queries))
+	}
+	if !strings.Contains(fixture.queries[0].query, "RETURNING (xmax = 0)") {
+		t.Fatalf("expected RETURNING (xmax = 0) in ledger upsert query: %s", fixture.queries[0].query)
+	}
+
+	inserted = false
+	existed, err = pg.UpsertLedger(context.Background(), entry)
+	if err != nil {
+		t.Fatalf("UpsertLedger update: %v", err)
+	}
+	if !existed {
+		t.Fatalf("expected existed=true on conflict update")
+	}
+	if len(fixture.queries) != 2 {
+		t.Fatalf("expected 2 total queries (no pre-SELECT), got %d", len(fixture.queries))
 	}
 }
 
