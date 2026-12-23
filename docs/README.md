@@ -52,7 +52,7 @@ System-wide contracts still live in
 Local or operator dry-run validation:
 
 ```bash
-cd /Users/shenlan/workspaces/cloud-neutral-toolkit/playbooks
+cd <playbooks-repo-dir>
 export DATABASE_URL=postgres://...
 # Supabase Cloud runtime (takes precedence over DATABASE_URL):
 # export SUPABASE_CONNECT_URI=postgres://...pooler.supabase.com:5432/postgres

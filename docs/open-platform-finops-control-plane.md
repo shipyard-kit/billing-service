@@ -20,7 +20,7 @@
 | FINOPS-301/302(非 K8s 资产/主机指标) | 🟡 部分:tky-proxy 已跑 node_exporter + process_exporter(→VictoriaMetrics);资产清单无 | 资产表(FINOPS-301)与 VM→服务分摊(303)缺;主机指标采集面已有底子 |
 | FINOPS-304(Price Book) | 🔴 缺 | svc.plus 的 Contabo/Vultr VPS 无云账单 API,**Price Book 是本环境成本事实的主来源**(月租/带宽/IPv4),优先级应提前 |
 | FINOPS-305(AI API 成本) | 🟡 有底子:litellm 仓库在运营(模型路由),LiteLLM 自带 cost tracking | 采集→cost warehouse 管道缺;与 xworkmate per-agent 成本诉求直接相关 |
-| FINOPS-101~104(Infracost) | 🔴 缺 | ai-workspace-infra 有 OpenTofu/Terraform(IaC 仓);CI 已是 GitHub Actions —— 接入面现成 |
+| FINOPS-101~104(Infracost) | 🔴 缺 | cloud-neutral-infra 有 OpenTofu/Terraform(IaC 仓);CI 已是 GitHub Actions —— 接入面现成 |
 | FINOPS-501(FOCUS 模型) | 🔴 缺 | `cloud_vendor_costs` 是简化前身,Phase 1 建 FOCUS 化的 `cost_actual` 后迁移 |
 | FINOPS-601(成本角色) | 🟡 概念已现 | 现规划已区分 estimated/authoritative(§蓝图);billing-service 的 `billing_ledger`(收入侧应收)与成本事实分域,不混同一张总账 |
 | FINOPS-701(Cost Warehouse) | 🟡 PG 就绪 | 共享 PG(pgvector/pg_jieba/pgmq 镜像)即 warehouse 载体;10 张核心表待建 |

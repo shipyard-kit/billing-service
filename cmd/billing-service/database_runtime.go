@@ -7,15 +7,6 @@ import (
 	"time"
 )
 
-// Billing checks its owned catalog and the common native checkpoint without
-// SQL repair or business-row reads. Accounts checks the full compiled catalog;
-// Toolkit must bind both services to the same reviewed connection and final
-// full-business receipt. This check does not claim full business equality.
-func verifyNativeRuntime(ctx context.Context, db *sql.DB) error {
-	_, err := verifyNativeRuntimeCheckpoint(ctx, db)
-	return err
-}
-
 func nativeCheckpointRelations(version, count int, dirty bool) (int, error) {
 	if count != 1 || dirty {
 		return 0, errors.New("Billing native runtime requires the exact clean checkpoint")
