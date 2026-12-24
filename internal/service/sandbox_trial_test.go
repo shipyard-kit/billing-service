@@ -212,6 +212,83 @@ func TestSandboxTrialQuotaAndTimeCutoff(t *testing.T) {
 		}
 	})
 
+	t.Run("legacy_free_pauses_at_period_end_idle_and_rated", func(t *testing.T) {
+		end := start.Add(3 * 24 * time.Hour)
+		for _, tc := range []struct {
+			name string
+			idle bool
+		}{
+			{name: "rated", idle: false},
+			{name: "idle_zero_delta", idle: true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				repo := newSandboxTrialFakeRepo("plan:FREE", start)
+				repo.profile.PackageName = "free"
+				repo.quota.PeriodStart = &start
+				repo.quota.PeriodEnd = &end
+				repo.quota.RemainingIncludedQuota = 2_000_000_000
+				repo.quota.RemainingHighSpeedQuota = 500_000_000
+				svc := New(config.Config{DefaultRegion: "jp"}, nil, repo)
+				if tc.idle {
+					_, err := svc.IngestSnapshot(context.Background(), model.Snapshot{
+						CollectedAt: start.Add(time.Minute),
+						NodeID:      "node-a",
+						Env:         "prod",
+						Samples:     []model.Sample{{UUID: "11111111-1111-1111-1111-111111111111", UplinkBytesTotal: 100, DownlinkBytesTotal: 100}},
+					})
+					if err != nil {
+						t.Fatal(err)
+					}
+				}
+				_, err := svc.IngestSnapshot(context.Background(), model.Snapshot{
+					CollectedAt: end,
+					NodeID:      "node-a",
+					Env:         "prod",
+					Samples:     []model.Sample{{UUID: "11111111-1111-1111-1111-111111111111", UplinkBytesTotal: 100, DownlinkBytesTotal: 100}},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if repo.quota.ProxyAccessState != "paused" || !repo.quota.QuotaExhaustedPause || repo.quota.RemainingIncludedQuota != 0 || repo.quota.RemainingHighSpeedQuota != 0 {
+					t.Fatalf("%s: expected legacy free paused at period end, quota=%+v", tc.name, repo.quota)
+				}
+			})
+		}
+	})
+
+	t.Run("whitelist_not_paused_at_period_end", func(t *testing.T) {
+		end := start.Add(3 * 24 * time.Hour)
+		for _, tc := range []struct {
+			name string
+			pkg  string
+			rule string
+		}{
+			{name: "package_whitelist", pkg: "whitelist", rule: "plan:WHITELIST-FREE"},
+			{name: "package_free_with_whitelist_rule", pkg: "free", rule: "plan:WHITELIST-FREE"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				repo := newSandboxTrialFakeRepo(tc.rule, start)
+				repo.profile.PackageName = tc.pkg
+				repo.quota.PeriodStart = &start
+				repo.quota.PeriodEnd = &end
+				repo.quota.RemainingIncludedQuota = 2_000_000_000
+				svc := New(config.Config{DefaultRegion: "jp"}, nil, repo)
+				_, err := svc.IngestSnapshot(context.Background(), model.Snapshot{
+					CollectedAt: end,
+					NodeID:      "node-a",
+					Env:         "prod",
+					Samples:     []model.Sample{{UUID: "11111111-1111-1111-1111-111111111111", UplinkBytesTotal: 100, DownlinkBytesTotal: 100}},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if repo.quota.ProxyAccessState != "active" || repo.quota.QuotaExhaustedPause || repo.quota.RemainingIncludedQuota <= 0 {
+					t.Fatalf("%s: whitelist must NOT be paused, quota=%+v", tc.name, repo.quota)
+				}
+			})
+		}
+	})
+
 	t.Run("formal_production_plan_never_calls_sandbox_writer", func(t *testing.T) {
 		repo := newSandboxTrialFakeRepo("plan:PRO-MONTHLY-V2", start)
 		svc := New(config.Config{DefaultRegion: "jp"}, nil, repo)
