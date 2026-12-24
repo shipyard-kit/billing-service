@@ -256,24 +256,24 @@ func (p *Postgres) ConsumeSandboxTrialQuota(ctx context.Context, accountUUID str
 		SET
 			used_bytes = CASE
 				WHEN status <> 'active' THEN used_bytes
-				WHEN $3 >= expires_at OR $3 >= (started_at + interval '7 days') THEN used_bytes
+				WHEN $3 >= expires_at OR $3 >= (started_at + interval '3 days') THEN used_bytes
 				ELSE LEAST(quota_bytes, used_bytes + $2)
 			END,
 			status = CASE
 				WHEN status <> 'active' THEN status
-				WHEN $3 >= expires_at OR $3 >= (started_at + interval '7 days') THEN 'expired'
+				WHEN $3 >= expires_at OR $3 >= (started_at + interval '3 days') THEN 'expired'
 				WHEN used_bytes + $2 >= quota_bytes THEN 'expired'
 				ELSE status
 			END,
 			end_reason = CASE
 				WHEN status <> 'active' THEN end_reason
-				WHEN $3 >= expires_at OR $3 >= (started_at + interval '7 days') THEN 'time_limit'
+				WHEN $3 >= expires_at OR $3 >= (started_at + interval '3 days') THEN 'time_limit'
 				WHEN used_bytes + $2 >= quota_bytes THEN 'quota_exceeded'
 				ELSE end_reason
 			END,
 			ended_at = CASE
 				WHEN status <> 'active' THEN ended_at
-				WHEN $3 >= expires_at OR $3 >= (started_at + interval '7 days') OR used_bytes + $2 >= quota_bytes THEN COALESCE(ended_at, $3)
+				WHEN $3 >= expires_at OR $3 >= (started_at + interval '3 days') OR used_bytes + $2 >= quota_bytes THEN COALESCE(ended_at, $3)
 				ELSE ended_at
 			END,
 			updated_at = $3

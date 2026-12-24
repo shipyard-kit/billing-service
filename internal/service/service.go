@@ -440,6 +440,15 @@ func (s *Service) processSampleLocked(ctx context.Context, snapshot model.Snapsh
 			if _, trialErr := s.enforceSandboxTrialQuota(ctx, sample.UUID, 0, snapshot.CollectedAt.UTC(), quota); trialErr != nil {
 				return false, trialErr
 			}
+		} else if effectivePricing.isExpirableFreeOrTrial() && quota != nil && quota.PeriodEnd != nil && !snapshot.CollectedAt.UTC().Before(quota.PeriodEnd.UTC()) && quota.ProxyAccessState != "paused" {
+			quota.RemainingIncludedQuota = 0
+			quota.RemainingHighSpeedQuota = 0
+			quota.ProxyAccessState = "paused"
+			quota.QuotaExhaustedPause = true
+			quota.EffectiveAt = snapshot.CollectedAt.UTC()
+			if err := s.repo.UpsertQuotaState(ctx, *quota); err != nil {
+				return false, fmt.Errorf("pause expired free/trial account %s: %w", sample.UUID, err)
+			}
 		}
 		if quota != nil && (!effectivePricing.isPaused || quota.ProxyAccessState == "paused") {
 			if err := s.upsertSampleCheckpoint(ctx, storageNodeID, sample, snapshot.CollectedAt, resetEpoch); err != nil {
@@ -628,6 +637,11 @@ func (s *Service) rateAndPersistQuota(
 		} else if paused {
 			return nil
 		}
+	} else if pricing.isExpirableFreeOrTrial() && quota.PeriodEnd != nil && !snapshot.CollectedAt.UTC().Before(quota.PeriodEnd.UTC()) {
+		quota.RemainingIncludedQuota = 0
+		quota.RemainingHighSpeedQuota = 0
+		quota.ProxyAccessState = "paused"
+		quota.QuotaExhaustedPause = true
 	}
 
 	if err := s.repo.UpsertQuotaState(ctx, *quota); err != nil {
@@ -704,12 +718,17 @@ func clampNonNegative(v int64) int64 {
 type effectivePricing struct {
 	packageName         string
 	isOneTimeTrial      bool
+	isLegacyFree        bool
 	isPaused            bool
 	includedQuotaBytes  int64
 	highSpeedQuotaBytes int64
 	basePricePerByte    float64
 	multiplier          float64
 	pricingRuleVersion  string
+}
+
+func (p effectivePricing) isExpirableFreeOrTrial() bool {
+	return p.isOneTimeTrial || p.isLegacyFree
 }
 
 func resolvePricing(profile *model.BillingProfile, cfg config.Config) effectivePricing {
@@ -725,6 +744,8 @@ func resolvePricing(profile *model.BillingProfile, cfg config.Config) effectiveP
 	pricing.packageName = strings.ToLower(strings.TrimSpace(profile.PackageName))
 	ruleUpper := strings.ToUpper(strings.TrimSpace(profile.PricingRuleVersion))
 	pricing.isOneTimeTrial = pricing.packageName == "trial" || ruleUpper == "PLAN:TRIAL-5GB-ONCE"
+	pricing.isLegacyFree = (pricing.packageName == "free" || ruleUpper == "PLAN:FREE") &&
+		pricing.packageName != "whitelist" && ruleUpper != "PLAN:WHITELIST-FREE"
 	pricing.isPaused = pricing.packageName == "paused" || ruleUpper == "PLAN:PAUSED"
 	if profile.IncludedQuotaBytes > 0 || pricing.isPaused {
 		pricing.includedQuotaBytes = max(int64(0), profile.IncludedQuotaBytes)
