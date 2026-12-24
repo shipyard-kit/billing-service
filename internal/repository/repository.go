@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"time"
 
 	"billing-service/internal/model"
 )
@@ -27,4 +28,11 @@ type Repository interface {
 // Keeping this separate from Repository keeps existing test mocks compatible.
 type NodePoolMetadataReader interface {
 	GetNodePoolMetadata(ctx context.Context, nodeID string) (*model.NodePoolMetadata, error)
+}
+
+// SandboxTrialWriter atomically enforces the account-level Apple IAP Sandbox
+// trial limits (7 days OR 5,000,000,000 bytes). Optional so existing test mocks
+// remain compatible.
+type SandboxTrialWriter interface {
+	ConsumeSandboxTrialQuota(ctx context.Context, accountUUID string, deltaBytes int64, now time.Time) (*model.SandboxTrialUsageResult, error)
 }

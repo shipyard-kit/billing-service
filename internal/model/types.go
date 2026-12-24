@@ -105,6 +105,17 @@ type BillingProfile struct {
 	PricingRuleVersion  string
 }
 
+// SandboxTrialUsageResult captures the result of an atomic sandbox_trials update.
+type SandboxTrialUsageResult struct {
+	UserID     string
+	Status     string
+	EndReason  string
+	QuotaBytes int64
+	UsedBytes  int64
+	ExpiresAt  time.Time
+	Expired    bool
+}
+
 type NodePoolMetadata struct {
 	NodeID       string
 	Groups       []string

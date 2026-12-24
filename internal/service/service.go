@@ -436,6 +436,11 @@ func (s *Service) processSampleLocked(ctx context.Context, snapshot model.Snapsh
 			return false, fmt.Errorf("get quota state %s: %w", sample.UUID, err)
 		}
 		quotaLoaded = true
+		if isSandboxTrialPricingRule(effectivePricing.pricingRuleVersion) {
+			if _, trialErr := s.enforceSandboxTrialQuota(ctx, sample.UUID, 0, snapshot.CollectedAt.UTC(), quota); trialErr != nil {
+				return false, trialErr
+			}
+		}
 		if quota != nil && (!effectivePricing.isPaused || quota.ProxyAccessState == "paused") {
 			if err := s.upsertSampleCheckpoint(ctx, storageNodeID, sample, snapshot.CollectedAt, resetEpoch); err != nil {
 				return false, fmt.Errorf("upsert checkpoint %s: %w", sample.UUID, err)
@@ -555,7 +560,7 @@ func (s *Service) rateAndPersistQuota(
 		ratingBytes = 0
 	}
 
-	useHighSpeedBucket := routingPool == PoolProEC2 && s.cfg.DualBucketQuotaEnforce && !pricing.isOneTimeTrial
+	useHighSpeedBucket := routingPool == PoolProEC2 && s.cfg.DualBucketQuotaEnforce && !pricing.isOneTimeTrial && !isSandboxTrialPricingRule(pricing.pricingRuleVersion)
 	bucketAvailable := quota.RemainingIncludedQuota
 	if useHighSpeedBucket {
 		bucketAvailable = quota.RemainingHighSpeedQuota
@@ -615,6 +620,14 @@ func (s *Service) rateAndPersistQuota(
 			quota.QuotaExhaustedPause = true
 		}
 		quota.ProxyAccessState = "paused"
+	}
+
+	if isSandboxTrialPricingRule(pricing.pricingRuleVersion) {
+		if paused, trialErr := s.enforceSandboxTrialQuota(ctx, sample.UUID, ratingBytes, snapshot.CollectedAt.UTC(), quota); trialErr != nil {
+			return trialErr
+		} else if paused {
+			return nil
+		}
 	}
 
 	if err := s.repo.UpsertQuotaState(ctx, *quota); err != nil {

@@ -243,6 +243,63 @@ func (p *Postgres) SuspendForArrears(ctx context.Context, accountUUID string, ar
 	return err
 }
 
+// ConsumeSandboxTrialQuota atomically records traffic delta against the
+// account-level sandbox_trials record and transitions status to 'expired' as
+// soon as either the 7-day window or 5,000,000,000 byte cap is reached.
+func (p *Postgres) ConsumeSandboxTrialQuota(ctx context.Context, accountUUID string, deltaBytes int64, now time.Time) (*model.SandboxTrialUsageResult, error) {
+	if deltaBytes < 0 {
+		deltaBytes = 0
+	}
+	nowUTC := now.UTC()
+	const query = `
+		UPDATE public.sandbox_trials
+		SET
+			used_bytes = CASE
+				WHEN status <> 'active' THEN used_bytes
+				WHEN $3 >= expires_at OR $3 >= (started_at + interval '7 days') THEN used_bytes
+				ELSE LEAST(quota_bytes, used_bytes + $2)
+			END,
+			status = CASE
+				WHEN status <> 'active' THEN status
+				WHEN $3 >= expires_at OR $3 >= (started_at + interval '7 days') THEN 'expired'
+				WHEN used_bytes + $2 >= quota_bytes THEN 'expired'
+				ELSE status
+			END,
+			end_reason = CASE
+				WHEN status <> 'active' THEN end_reason
+				WHEN $3 >= expires_at OR $3 >= (started_at + interval '7 days') THEN 'time_limit'
+				WHEN used_bytes + $2 >= quota_bytes THEN 'quota_exceeded'
+				ELSE end_reason
+			END,
+			ended_at = CASE
+				WHEN status <> 'active' THEN ended_at
+				WHEN $3 >= expires_at OR $3 >= (started_at + interval '7 days') OR used_bytes + $2 >= quota_bytes THEN COALESCE(ended_at, $3)
+				ELSE ended_at
+			END,
+			updated_at = $3
+		WHERE user_id = $1
+		RETURNING user_id, status, end_reason, quota_bytes, used_bytes, expires_at`
+
+	var res model.SandboxTrialUsageResult
+	err := p.db.QueryRowContext(ctx, query, accountUUID, deltaBytes, nowUTC).Scan(
+		&res.UserID,
+		&res.Status,
+		&res.EndReason,
+		&res.QuotaBytes,
+		&res.UsedBytes,
+		&res.ExpiresAt,
+	)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
+		return nil, err
+	}
+	res.ExpiresAt = res.ExpiresAt.UTC()
+	res.Expired = res.Status != "active"
+	return &res, nil
+}
+
 func (p *Postgres) ListArrearsAccounts(ctx context.Context) ([]model.QuotaState, error) {
 	const query = `
 		SELECT account_uuid, remaining_included_quota, remaining_high_speed_quota, current_balance, arrears, arrears_since, throttle_state, suspend_state, COALESCE(NULLIF(trim(proxy_access_state), ''), 'active'), last_rated_bucket_at, effective_at
