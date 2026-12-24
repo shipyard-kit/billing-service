@@ -42,7 +42,7 @@ func newSandboxTrialFakeRepo(rule string, started time.Time) *sandboxTrialFakeRe
 			Status:     "active",
 			QuotaBytes: 5_000_000_000,
 			UsedBytes:  0,
-			ExpiresAt:  started.Add(7 * 24 * time.Hour),
+			ExpiresAt:  started.Add(3 * 24 * time.Hour),
 		},
 	}
 }
@@ -106,7 +106,7 @@ func (r *sandboxTrialFakeRepo) ConsumeSandboxTrialQuota(_ context.Context, _ str
 		cp := *r.trial
 		return &cp, nil
 	}
-	if !now.Before(r.trial.ExpiresAt) || !now.Before(r.trialStarted.Add(7*24*time.Hour)) {
+	if !now.Before(r.trial.ExpiresAt) || !now.Before(r.trialStarted.Add(3*24*time.Hour)) {
 		r.trial.Status = "expired"
 		r.trial.EndReason = "time_limit"
 		r.trial.Expired = true
@@ -165,7 +165,7 @@ func TestSandboxTrialQuotaAndTimeCutoff(t *testing.T) {
 		}
 	})
 
-	t.Run("idle_account_pauses_at_day7", func(t *testing.T) {
+	t.Run("idle_account_pauses_at_day3", func(t *testing.T) {
 		repo := newSandboxTrialFakeRepo("sandbox_trial:PRO-MONTHLY-V2", start)
 		svc := New(config.Config{DefaultRegion: "jp"}, nil, repo)
 		_, err := svc.IngestSnapshot(context.Background(), model.Snapshot{
@@ -178,7 +178,7 @@ func TestSandboxTrialQuotaAndTimeCutoff(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, err = svc.IngestSnapshot(context.Background(), model.Snapshot{
-			CollectedAt: start.Add(7 * 24 * time.Hour),
+			CollectedAt: start.Add(3 * 24 * time.Hour),
 			NodeID:      "node-a",
 			Env:         "prod",
 			Samples:     []model.Sample{{UUID: "11111111-1111-1111-1111-111111111111", UplinkBytesTotal: 100, DownlinkBytesTotal: 100}},
@@ -187,7 +187,28 @@ func TestSandboxTrialQuotaAndTimeCutoff(t *testing.T) {
 			t.Fatal(err)
 		}
 		if repo.quota.ProxyAccessState != "paused" || repo.trial.EndReason != "time_limit" {
-			t.Fatalf("expected time_limit pause on idle day7 sample, trial=%+v quota=%+v", repo.trial, repo.quota)
+			t.Fatalf("expected time_limit pause on idle day3 sample, trial=%+v quota=%+v", repo.trial, repo.quota)
+		}
+	})
+
+	t.Run("one_time_trial_pauses_at_day3", func(t *testing.T) {
+		repo := newSandboxTrialFakeRepo("plan:TRIAL-5GB-ONCE", start)
+		repo.profile.PackageName = "trial"
+		end := start.Add(3 * 24 * time.Hour)
+		repo.quota.PeriodStart = &start
+		repo.quota.PeriodEnd = &end
+		svc := New(config.Config{DefaultRegion: "jp"}, nil, repo)
+		_, err := svc.IngestSnapshot(context.Background(), model.Snapshot{
+			CollectedAt: end,
+			NodeID:      "node-a",
+			Env:         "prod",
+			Samples:     []model.Sample{{UUID: "11111111-1111-1111-1111-111111111111", UplinkBytesTotal: 100, DownlinkBytesTotal: 100}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if repo.quota.ProxyAccessState != "paused" || !repo.quota.QuotaExhaustedPause || repo.quota.RemainingIncludedQuota != 0 {
+			t.Fatalf("expected one-time trial paused at day3, quota=%+v", repo.quota)
 		}
 	})
 

@@ -31,7 +31,7 @@ type NodePoolMetadataReader interface {
 }
 
 // SandboxTrialWriter atomically enforces the account-level Apple IAP Sandbox
-// trial limits (7 days OR 5,000,000,000 bytes). Optional so existing test mocks
+// trial limits (3 days OR 5,000,000,000 bytes). Optional so existing test mocks
 // remain compatible.
 type SandboxTrialWriter interface {
 	ConsumeSandboxTrialQuota(ctx context.Context, accountUUID string, deltaBytes int64, now time.Time) (*model.SandboxTrialUsageResult, error)

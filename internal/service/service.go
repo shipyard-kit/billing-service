@@ -440,6 +440,15 @@ func (s *Service) processSampleLocked(ctx context.Context, snapshot model.Snapsh
 			if _, trialErr := s.enforceSandboxTrialQuota(ctx, sample.UUID, 0, snapshot.CollectedAt.UTC(), quota); trialErr != nil {
 				return false, trialErr
 			}
+		} else if effectivePricing.isOneTimeTrial && quota != nil && quota.PeriodEnd != nil && !snapshot.CollectedAt.UTC().Before(quota.PeriodEnd.UTC()) && quota.ProxyAccessState != "paused" {
+			quota.RemainingIncludedQuota = 0
+			quota.RemainingHighSpeedQuota = 0
+			quota.ProxyAccessState = "paused"
+			quota.QuotaExhaustedPause = true
+			quota.EffectiveAt = snapshot.CollectedAt.UTC()
+			if err := s.repo.UpsertQuotaState(ctx, *quota); err != nil {
+				return false, fmt.Errorf("pause expired one-time trial %s: %w", sample.UUID, err)
+			}
 		}
 		if quota != nil && (!effectivePricing.isPaused || quota.ProxyAccessState == "paused") {
 			if err := s.upsertSampleCheckpoint(ctx, storageNodeID, sample, snapshot.CollectedAt, resetEpoch); err != nil {
@@ -628,6 +637,11 @@ func (s *Service) rateAndPersistQuota(
 		} else if paused {
 			return nil
 		}
+	} else if pricing.isOneTimeTrial && quota.PeriodEnd != nil && !snapshot.CollectedAt.UTC().Before(quota.PeriodEnd.UTC()) {
+		quota.RemainingIncludedQuota = 0
+		quota.RemainingHighSpeedQuota = 0
+		quota.ProxyAccessState = "paused"
+		quota.QuotaExhaustedPause = true
 	}
 
 	if err := s.repo.UpsertQuotaState(ctx, *quota); err != nil {
