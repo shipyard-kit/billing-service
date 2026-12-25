@@ -22,6 +22,15 @@ type ExporterSource struct {
 	TimeoutSeconds int
 }
 
+const (
+	// DefaultDBConnMaxIdleTime keeps idle Go pool connections shorter than
+	// PostgreSQL's idle_session_timeout (10m) to avoid stale-conn EOF races.
+	DefaultDBConnMaxIdleTime = 5 * time.Minute
+	// DefaultDBConnMaxLifetime bounds connection age so long-lived backends
+	// recycle periodically and release accumulated per-session memory.
+	DefaultDBConnMaxLifetime = 30 * time.Minute
+)
+
 type Config struct {
 	DatabaseRuntime dbruntime.Config
 	ImageRef        string
@@ -34,12 +43,14 @@ type Config struct {
 	// push: Vector delivers exporter snapshots to Billing. Direct exporter
 	// pulling is retained only as an explicit compatibility mode, and
 	// disabled suppresses all background ingestion/writers for Mode A canary.
-	IngestMode string
+	IngestMode                string
 	PullEnabled               bool
 	InternalServiceToken      string
 	DatabaseURL               string
 	DatabaseMaxOpenConns      int
 	DatabaseMaxIdleConns      int
+	DatabaseConnMaxIdleTime   time.Duration
+	DatabaseConnMaxLifetime   time.Duration
 	DatabasePingTimeout       time.Duration
 	DatabaseStartupRetries    int
 	DatabaseRetryInterval     time.Duration
@@ -200,6 +211,16 @@ func Load() (Config, error) {
 	if cfg.DatabaseMaxIdleConns < 0 || cfg.DatabaseMaxIdleConns > cfg.DatabaseMaxOpenConns {
 		return Config{}, fmt.Errorf("DB_MAX_IDLE_CONNS must be between 0 and DB_MAX_OPEN_CONNS")
 	}
+	connMaxIdleTime, err := parsePositiveDurationEnv("DB_CONN_MAX_IDLE_TIME", DefaultDBConnMaxIdleTime)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.DatabaseConnMaxIdleTime = connMaxIdleTime
+	connMaxLifetime, err := parsePositiveDurationEnv("DB_CONN_MAX_LIFETIME", DefaultDBConnMaxLifetime)
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.DatabaseConnMaxLifetime = connMaxLifetime
 	if cfg.DatabasePingTimeout <= 0 {
 		return Config{}, fmt.Errorf("DB_PING_TIMEOUT must be greater than zero")
 	}
@@ -386,4 +407,19 @@ func parseDurationEnv(key string, fallback time.Duration) time.Duration {
 		return fallback
 	}
 	return parsed
+}
+
+func parsePositiveDurationEnv(key string, fallback time.Duration) (time.Duration, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback, nil
+	}
+	parsed, err := time.ParseDuration(raw)
+	if err != nil {
+		return 0, fmt.Errorf("parse %s: %w", key, err)
+	}
+	if parsed <= 0 {
+		return 0, fmt.Errorf("%s must be greater than zero", key)
+	}
+	return parsed, nil
 }

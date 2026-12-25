@@ -132,6 +132,45 @@ func runBilling(ctx context.Context, cfg config.Config) error {
 	return nil
 }
 
+type databasePoolLimits struct {
+	maxOpen         int
+	maxIdle         int
+	connMaxIdleTime time.Duration
+	connMaxLifetime time.Duration
+}
+
+func resolveDatabasePoolLimits(cfg config.Config) databasePoolLimits {
+	connMaxIdleTime := cfg.DatabaseConnMaxIdleTime
+	if connMaxIdleTime <= 0 {
+		connMaxIdleTime = config.DefaultDBConnMaxIdleTime
+	}
+	connMaxLifetime := cfg.DatabaseConnMaxLifetime
+	if connMaxLifetime <= 0 {
+		connMaxLifetime = config.DefaultDBConnMaxLifetime
+	}
+	return databasePoolLimits{
+		maxOpen:         cfg.DatabaseMaxOpenConns,
+		maxIdle:         cfg.DatabaseMaxIdleConns,
+		connMaxIdleTime: connMaxIdleTime,
+		connMaxLifetime: connMaxLifetime,
+	}
+}
+
+func configureDatabasePool(db *sql.DB, cfg config.Config) {
+	if db == nil {
+		return
+	}
+	limits := resolveDatabasePoolLimits(cfg)
+	if limits.maxOpen > 0 {
+		db.SetMaxOpenConns(limits.maxOpen)
+	}
+	if limits.maxIdle >= 0 {
+		db.SetMaxIdleConns(limits.maxIdle)
+	}
+	db.SetConnMaxIdleTime(limits.connMaxIdleTime)
+	db.SetConnMaxLifetime(limits.connMaxLifetime)
+}
+
 // openDatabase validates the one configured primary before the HTTP server is
 // exposed. It retries startup races (for example, a local PostgreSQL container
 // or a freshly reachable Supabase pooler), but never tries another database
@@ -142,12 +181,7 @@ func openDatabase(ctx context.Context, cfg config.Config) (*sql.DB, error) {
 	for attempt := 1; attempt <= cfg.DatabaseStartupRetries; attempt++ {
 		db, err := observability.OpenPostgres(cfg.DatabaseURL)
 		if err == nil {
-			if cfg.DatabaseMaxOpenConns > 0 {
-				db.SetMaxOpenConns(cfg.DatabaseMaxOpenConns)
-			}
-			if cfg.DatabaseMaxIdleConns >= 0 {
-				db.SetMaxIdleConns(cfg.DatabaseMaxIdleConns)
-			}
+			configureDatabasePool(db, cfg)
 			pingCtx, cancel := context.WithTimeout(ctx, cfg.DatabasePingTimeout)
 			err = db.PingContext(pingCtx)
 			cancel()
