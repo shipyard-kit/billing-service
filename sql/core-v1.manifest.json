@@ -1,0 +1,26 @@
+{
+  "format": 1,
+  "owner": "shipyard-kit/billing-service",
+  "migration_file": "sql/migrations/2026122301_core_v1_tables.up.sql",
+  "migration_version": 2026122301,
+  "migration_sha256": "8eedf5fdb3b3bf776588aae7dfb091529af628965672e901cbcc279569686481",
+  "down_migration": null,
+  "business_tables": [
+    "core_v1_entitlements",
+    "core_v1_idempotency_keys",
+    "core_v1_usage_events",
+    "core_v1_audit_events"
+  ],
+  "indexes": [
+    "idx_core_v1_entitlements_tenant_updated",
+    "idx_core_v1_usage_events_tenant_product_time",
+    "idx_core_v1_audit_events_tenant_cursor",
+    "idx_core_v1_audit_events_tenant_product_time"
+  ],
+  "reference_file": "internal/repository/core_v1_postgres.go",
+  "feature_flag": "CORE_V1_POSTGRES_ENABLED",
+  "additive_only": true,
+  "single_transaction_safe": true,
+  "no_business_seeds": true,
+  "database_cutover_approved": false
+}
