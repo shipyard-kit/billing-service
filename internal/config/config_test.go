@@ -292,3 +292,72 @@ func TestInvalidIngestModeMentionsDisabledOption(t *testing.T) {
 		t.Fatalf("unexpected error message: %v", err)
 	}
 }
+
+func TestDatabasePoolLifecycleDefaults(t *testing.T) {
+	t.Setenv("APP_ENV", "test")
+	t.Setenv("DATABASE_URL", "postgres://example")
+	t.Setenv("INTERNAL_SERVICE_TOKEN", "token")
+	t.Setenv("BILLING_INGEST_MODE", "push")
+	t.Setenv("DB_CONN_MAX_IDLE_TIME", "")
+	t.Setenv("DB_CONN_MAX_LIFETIME", "")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	if cfg.DatabaseConnMaxIdleTime != DefaultDBConnMaxIdleTime {
+		t.Fatalf("DatabaseConnMaxIdleTime = %v, want %v", cfg.DatabaseConnMaxIdleTime, DefaultDBConnMaxIdleTime)
+	}
+	if cfg.DatabaseConnMaxLifetime != DefaultDBConnMaxLifetime {
+		t.Fatalf("DatabaseConnMaxLifetime = %v, want %v", cfg.DatabaseConnMaxLifetime, DefaultDBConnMaxLifetime)
+	}
+}
+
+func TestDatabasePoolLifecycleOverrides(t *testing.T) {
+	t.Setenv("APP_ENV", "test")
+	t.Setenv("DATABASE_URL", "postgres://example")
+	t.Setenv("INTERNAL_SERVICE_TOKEN", "token")
+	t.Setenv("BILLING_INGEST_MODE", "push")
+	t.Setenv("DB_CONN_MAX_IDLE_TIME", "2m")
+	t.Setenv("DB_CONN_MAX_LIFETIME", "15m")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	if cfg.DatabaseConnMaxIdleTime != 2*time.Minute {
+		t.Fatalf("DatabaseConnMaxIdleTime = %v, want 2m", cfg.DatabaseConnMaxIdleTime)
+	}
+	if cfg.DatabaseConnMaxLifetime != 15*time.Minute {
+		t.Fatalf("DatabaseConnMaxLifetime = %v, want 15m", cfg.DatabaseConnMaxLifetime)
+	}
+}
+
+func TestDatabasePoolLifecycleRejectsInvalidValues(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		key  string
+		val  string
+	}{
+		{name: "idle invalid", key: "DB_CONN_MAX_IDLE_TIME", val: "not-a-duration"},
+		{name: "idle zero", key: "DB_CONN_MAX_IDLE_TIME", val: "0s"},
+		{name: "idle negative", key: "DB_CONN_MAX_IDLE_TIME", val: "-1m"},
+		{name: "lifetime invalid", key: "DB_CONN_MAX_LIFETIME", val: "bogus"},
+		{name: "lifetime zero", key: "DB_CONN_MAX_LIFETIME", val: "0s"},
+		{name: "lifetime negative", key: "DB_CONN_MAX_LIFETIME", val: "-5m"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("APP_ENV", "test")
+			t.Setenv("DATABASE_URL", "postgres://example")
+			t.Setenv("INTERNAL_SERVICE_TOKEN", "token")
+			t.Setenv("BILLING_INGEST_MODE", "push")
+			t.Setenv("DB_CONN_MAX_IDLE_TIME", "")
+			t.Setenv("DB_CONN_MAX_LIFETIME", "")
+			t.Setenv(tc.key, tc.val)
+
+			if _, err := Load(); err == nil {
+				t.Fatalf("expected error for %s=%q", tc.key, tc.val)
+			}
+		})
+	}
+}
