@@ -89,11 +89,13 @@ func runBilling(ctx context.Context, cfg config.Config) error {
 		slog.SetDefault(logger)
 
 		// Initialize and start FinOps Syncer (Cloud Billing)
-		if cfg.DatabaseRuntime.MayRunBackgroundWriters() {
+		if cfg.DatabaseRuntime.MayRunBackgroundWriters() && !cfg.IngestDisabled() {
 			finopsSyncer := service.NewFinOpsSyncer(repo, logger, cfg)
 			go finopsSyncer.Start(ctx)
 			suspendSyncer := service.NewSuspendSyncer(repo, cfg.ArrearsSuspendThreshold, cfg.ArrearsSweepInterval, logger)
 			go suspendSyncer.Start(ctx)
+		} else if cfg.IngestDisabled() {
+			logger.Info("background finops and arrears suspend writers disabled", "ingest_mode", cfg.IngestMode)
 		}
 
 		handler := httpapi.New(svc, cfg.InternalServiceToken, db)

@@ -257,3 +257,38 @@ func TestCoreV1PostgresEnabledDefaultsFalseAndParsesBool(t *testing.T) {
 		t.Fatalf("expected CoreV1PostgresEnabled=true when env is set")
 	}
 }
+
+func TestDisabledIngestModeSuppressesPullAndSources(t *testing.T) {
+	t.Setenv("APP_ENV", "test")
+	t.Setenv("DATABASE_URL", "postgres://example")
+	t.Setenv("INTERNAL_SERVICE_TOKEN", "token")
+	t.Setenv("BILLING_INGEST_MODE", "disabled")
+	t.Setenv("EXPORTER_BASE_URL", "https://ignored.example")
+	t.Setenv("EXPORTER_SOURCES_JSON", "")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("load disabled config: %v", err)
+	}
+	if cfg.IngestMode != "disabled" || !cfg.IngestDisabled() || cfg.PullEnabled {
+		t.Fatalf("unexpected disabled config: %#v", cfg)
+	}
+	if len(cfg.ExporterSources) != 0 {
+		t.Fatalf("disabled mode must clear exporter pull sources: %#v", cfg.ExporterSources)
+	}
+}
+
+func TestInvalidIngestModeMentionsDisabledOption(t *testing.T) {
+	t.Setenv("APP_ENV", "test")
+	t.Setenv("DATABASE_URL", "postgres://example")
+	t.Setenv("INTERNAL_SERVICE_TOKEN", "token")
+	t.Setenv("BILLING_INGEST_MODE", "sideways")
+
+	_, err := Load()
+	if err == nil {
+		t.Fatal("expected error for invalid BILLING_INGEST_MODE")
+	}
+	if !strings.Contains(err.Error(), "push, pull, or disabled") {
+		t.Fatalf("unexpected error message: %v", err)
+	}
+}
