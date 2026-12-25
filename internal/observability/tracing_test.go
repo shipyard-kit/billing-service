@@ -3,9 +3,13 @@
 package observability
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
 )
 
 func TestResolveTracingProvider(t *testing.T) {
@@ -66,4 +70,34 @@ func TestWrapHTTPClient(t *testing.T) {
 			t.Fatalf("expected wrapped client transport for ddtrace")
 		}
 	})
+}
+
+func TestConfigureSetsW3CPropagator(t *testing.T) {
+	prevProvider := otel.GetTracerProvider()
+	prevPropagator := otel.GetTextMapPropagator()
+	t.Cleanup(func() {
+		otel.SetTracerProvider(prevProvider)
+		otel.SetTextMapPropagator(prevPropagator)
+	})
+	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator())
+
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "http://127.0.0.1:4318/v1/traces")
+	t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf")
+	t.Setenv("OTEL_SDK_DISABLED", "false")
+	t.Setenv("OTEL_TRACES_SAMPLER_ARG", "0.1")
+
+	shutdown, err := Configure(context.Background(), "web-saas-billing")
+	if err != nil {
+		t.Fatalf("Configure failed: %v", err)
+	}
+	t.Cleanup(func() { _ = shutdown(context.Background()) })
+
+	fields := otel.GetTextMapPropagator().Fields()
+	found := map[string]bool{}
+	for _, f := range fields {
+		found[f] = true
+	}
+	if !found["traceparent"] || !found["baggage"] {
+		t.Fatalf("expected traceparent and baggage propagator fields, got %v", fields)
+	}
 }
