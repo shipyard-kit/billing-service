@@ -230,3 +230,30 @@ func TestDualBucketQuotaEnforceDefaultsFalseAndParsesBool(t *testing.T) {
 		t.Fatalf("expected DualBucketQuotaEnforce=true when env is set")
 	}
 }
+
+func TestCoreV1PostgresEnabledDefaultsFalseAndParsesBool(t *testing.T) {
+	t.Setenv("APP_ENV", "test")
+	t.Setenv("DATABASE_URL", "postgres://example")
+	t.Setenv("INTERNAL_SERVICE_TOKEN", "token")
+	t.Setenv("BILLING_INGEST_MODE", "push")
+	t.Setenv("EXPORTER_BASE_URL", "")
+	t.Setenv("EXPORTER_SOURCES_JSON", "")
+	t.Setenv("CORE_V1_POSTGRES_ENABLED", "")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	if cfg.CoreV1PostgresEnabled {
+		t.Fatalf("expected CoreV1PostgresEnabled to default to false")
+	}
+
+	t.Setenv("CORE_V1_POSTGRES_ENABLED", "true")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
+	if !cfg.CoreV1PostgresEnabled {
+		t.Fatalf("expected CoreV1PostgresEnabled=true when env is set")
+	}
+}
