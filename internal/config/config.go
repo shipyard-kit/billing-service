@@ -32,8 +32,9 @@ type Config struct {
 	ExporterSources []ExporterSource
 	// IngestMode is the authoritative usage ingestion path. The default is
 	// push: Vector delivers exporter snapshots to Billing. Direct exporter
-	// pulling is retained only as an explicit compatibility mode.
-	IngestMode                string
+	// pulling is retained only as an explicit compatibility mode, and
+	// disabled suppresses all background ingestion/writers for Mode A canary.
+	IngestMode string
 	PullEnabled               bool
 	InternalServiceToken      string
 	DatabaseURL               string
@@ -74,6 +75,12 @@ type Config struct {
 	ArrearsSweepInterval    time.Duration
 	DualBucketQuotaEnforce  bool
 	CoreV1PostgresEnabled   bool
+}
+
+// IngestDisabled reports whether usage ingestion and background billing
+// writers are explicitly suppressed (e.g. Mode A ephemeral Cloud Run canary).
+func (c Config) IngestDisabled() bool {
+	return c.IngestMode == "disabled"
 }
 
 // RuntimeImageMetadata uses the same IMAGE-derived fields as Service.Ping.
@@ -177,8 +184,11 @@ func Load() (Config, error) {
 		cfg.PullEnabled = false
 	case "pull":
 		cfg.PullEnabled = true
+	case "disabled":
+		cfg.PullEnabled = false
+		cfg.ExporterSources = nil
 	default:
-		return Config{}, fmt.Errorf("BILLING_INGEST_MODE must be push or pull, got %q", cfg.IngestMode)
+		return Config{}, fmt.Errorf("BILLING_INGEST_MODE must be push, pull, or disabled, got %q", cfg.IngestMode)
 	}
 
 	if cfg.DatabaseURL == "" {

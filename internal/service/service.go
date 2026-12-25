@@ -46,9 +46,10 @@ type Service struct {
 }
 
 func New(cfg config.Config, source windowSource, repo repository.Repository) *Service {
-	// Push mode does not run the exporter collection loop. Its absence is not
-	// a failed collection; database readiness is checked separately by /readyz.
-	pushOnly := cfg.IngestMode == "push" && !cfg.PullEnabled && len(cfg.ExporterSources) == 0
+	// Push and disabled modes do not run the exporter collection loop. Their
+	// absence is not a failed collection; database readiness is checked
+	// separately by /readyz.
+	nonPullReady := (cfg.IngestMode == "push" || cfg.IngestMode == "disabled") && !cfg.PullEnabled && len(cfg.ExporterSources) == 0
 	var reader repository.NodePoolMetadataReader
 	if r, ok := repo.(repository.NodePoolMetadataReader); ok {
 		reader = r
@@ -67,7 +68,7 @@ func New(cfg config.Config, source windowSource, repo repository.Repository) *Se
 		log:                    logger,
 		shadowHighSpeedBytes:   &atomic.Int64{},
 		shadowHighSpeedCounter: shadowCounter,
-		lastOK:                 pushOnly,
+		lastOK:                 nonPullReady,
 	}
 }
 
@@ -164,6 +165,9 @@ func (s *Service) RunCollectAndRate(ctx context.Context, job string) (model.JobR
 // compatible with the pre-ingest tests and integrations. Loaded production
 // config uses BILLING_INGEST_MODE explicitly; push mode has no sources.
 func (s *Service) pullEnabled() bool {
+	if s.cfg.IngestDisabled() {
+		return false
+	}
 	return s.cfg.PullEnabled || len(s.cfg.ExporterSources) > 0
 }
 
@@ -176,6 +180,12 @@ func (s *Service) IngestSnapshot(ctx context.Context, snapshot model.Snapshot) (
 
 	startedAt := time.Now().UTC()
 	result := model.JobResult{Job: "ingest-snapshot", StartedAt: startedAt, Status: "ok"}
+	if s.cfg.IngestDisabled() {
+		result.Status = "disabled"
+		result.Error = "billing ingest is disabled in canary/read-only mode"
+		result.FinishedAt = time.Now().UTC()
+		return result, errors.New(result.Error)
+	}
 	switch {
 	case snapshot.CollectedAt.IsZero():
 		result.Status = "error"

@@ -5,9 +5,9 @@ set -euo pipefail
 # Leaves scripts/cloudrun-deploy.sh and prod/preview manifests untouched.
 #
 # IMPORTANT: Mode A intentionally emits BILLING_INGEST_MODE=disabled to prevent
-# background ingestion side effects. NOTE that internal/config/config.go
-# currently accepts only "push" or "pull" (lines 175-182); a follow-up Go
-# config PR must add "disabled" support before launching live Mode A traffic.
+# background ingestion side effects. This mode is natively supported by
+# internal/config/config.go, suppressing exporter pull, snapshot push ingest,
+# and background FinOps / arrears-suspend writers.
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "${script_dir}/.."
@@ -167,8 +167,7 @@ spec:
         - name: http1
           containerPort: 8080
         env:
-        # NOTE: internal/config/config.go currently rejects values other than push|pull;
-        # follow-up Go PR required before live Mode A startup.
+        # Natively supported by internal/config/config.go; suppresses pull, push ingest, and background writers.
         - name: BILLING_INGEST_MODE
           value: disabled
         - name: DB_MAX_OPEN_CONNS
