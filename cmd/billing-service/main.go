@@ -96,7 +96,11 @@ func runBilling(ctx context.Context, cfg config.Config) error {
 			go suspendSyncer.Start(ctx)
 		}
 
-		runtimeHandler = cfg.DatabaseRuntime.Wrap(httpapi.New(svc, cfg.InternalServiceToken, db).Routes(), cfg.RuntimeImageMetadata)
+		handler := httpapi.New(svc, cfg.InternalServiceToken, db)
+		if cfg.CoreV1PostgresEnabled {
+			handler.WithCoreV1Store(repository.NewPostgresCoreV1Store(db))
+		}
+		runtimeHandler = cfg.DatabaseRuntime.Wrap(handler.Routes(), cfg.RuntimeImageMetadata)
 	}
 	logger := slog.Default()
 

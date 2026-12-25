@@ -23,22 +23,23 @@ import (
 	"time"
 
 	"billing-service/internal/model"
+	"billing-service/internal/repository"
 
 	"github.com/google/uuid"
 )
 
 const (
-	headerRequestID          = "X-Request-Id"
-	headerIdempotencyKey     = "Idempotency-Key"
-	headerIdempotencyReplay  = "Idempotency-Replayed"
-	maxCoreV1BodyBytes       = 4 << 20
-	maxCoreV1RequestIDLen    = 128
-	minCoreV1IdempotencyLen  = 8
-	maxCoreV1IdempotencyLen  = 128
-	maxCoreV1UsageBatchSize  = 500
-	defaultCoreV1AuditLimit  = 50
-	maxCoreV1AuditLimit      = 200
-	maxCoreV1CursorLen       = 512
+	headerRequestID         = "X-Request-Id"
+	headerIdempotencyKey    = "Idempotency-Key"
+	headerIdempotencyReplay = "Idempotency-Replayed"
+	maxCoreV1BodyBytes      = 4 << 20
+	maxCoreV1RequestIDLen   = 128
+	minCoreV1IdempotencyLen = 8
+	maxCoreV1IdempotencyLen = 128
+	maxCoreV1UsageBatchSize = 500
+	defaultCoreV1AuditLimit = 50
+	maxCoreV1AuditLimit     = 200
+	maxCoreV1CursorLen      = 512
 )
 
 var (
@@ -63,47 +64,22 @@ var (
 		"paused":    {},
 	}
 
-	ErrCoreV1NotFound            = errors.New("core_v1_not_found")
-	ErrCoreV1StaleDecision       = errors.New("stale_decision_version")
-	ErrCoreV1IdempotencyConflict = errors.New("idempotency_payload_mismatch")
+	ErrCoreV1NotFound            = repository.ErrCoreV1NotFound
+	ErrCoreV1StaleDecision       = repository.ErrCoreV1StaleDecision
+	ErrCoreV1IdempotencyConflict = repository.ErrCoreV1IdempotencyConflict
 )
 
 // CoreV1IdempotencyRecord stores a persisted idempotent execution outcome.
-type CoreV1IdempotencyRecord struct {
-	PayloadDigest string
-	StatusCode    int
-	ResponseBody  []byte
-}
+type CoreV1IdempotencyRecord = repository.CoreV1IdempotencyRecord
 
 // CoreV1AuditQuery specifies cursor-paginated filtering for tenant audit events.
-type CoreV1AuditQuery struct {
-	TenantID  string
-	ProductID string
-	ActorID   string
-	Action    string
-	From      *time.Time
-	To        *time.Time
-	Cursor    *CoreV1AuditCursor
-	Limit     int
-}
+type CoreV1AuditQuery = repository.CoreV1AuditQuery
 
 // CoreV1AuditCursor represents the opaque cursor position for (occurred_at DESC, event_id DESC).
-type CoreV1AuditCursor struct {
-	OccurredAt time.Time `json:"occurred_at"`
-	EventID    string    `json:"event_id"`
-}
+type CoreV1AuditCursor = repository.CoreV1AuditCursor
 
 // CoreV1Store abstracts durable persistence for Core API v1 endpoints.
-type CoreV1Store interface {
-	GetEntitlement(ctx context.Context, tenantID, productID string) (*model.CoreV1EntitlementMutationResponse, error)
-	GrantEntitlement(ctx context.Context, req model.CoreV1EntitlementGrantRequest, now time.Time) (model.CoreV1EntitlementMutationResponse, error)
-	RevokeEntitlement(ctx context.Context, req model.CoreV1EntitlementRevocationRequest, now time.Time) (model.CoreV1EntitlementMutationResponse, error)
-	RecordUsageEvent(ctx context.Context, ev model.CoreV1UsageEvent, now time.Time) (duplicate bool, err error)
-	RecordAuditEvent(ctx context.Context, req model.CoreV1AuditEventCreateRequest, now time.Time) (duplicate bool, recordedAt time.Time, err error)
-	ListAuditEvents(ctx context.Context, q CoreV1AuditQuery) (items []model.CoreV1AuditEvent, nextCursor *CoreV1AuditCursor, hasMore bool, err error)
-	GetIdempotency(ctx context.Context, tenantID, operation, key string) (*CoreV1IdempotencyRecord, error)
-	PutIdempotency(ctx context.Context, tenantID, operation, key string, rec CoreV1IdempotencyRecord) error
-}
+type CoreV1Store = repository.CoreV1Store
 
 // MemoryCoreV1Store is a concurrency-safe in-memory CoreV1Store for unit and contract tests.
 type MemoryCoreV1Store struct {
@@ -207,20 +183,9 @@ func (s *MemoryCoreV1Store) GetEntitlement(_ context.Context, tenantID, productI
 	return &cloned, nil
 }
 
-// checkDecisionPrecondition rejects stale versioned updates AND un-preconditioned
-// overwrites (expectedMin == 0 or omitted) once a decision already exists.
+// checkDecisionPrecondition delegates to repository.CheckCoreV1DecisionPrecondition.
 func checkDecisionPrecondition(currentVersion int64, expectedMin *int64) error {
-	if currentVersion == 0 {
-		return nil
-	}
-	minVer := int64(0)
-	if expectedMin != nil {
-		minVer = *expectedMin
-	}
-	if minVer == 0 || minVer < currentVersion {
-		return fmt.Errorf("%w: current=%d expected_min=%d", ErrCoreV1StaleDecision, currentVersion, minVer)
-	}
-	return nil
+	return repository.CheckCoreV1DecisionPrecondition(currentVersion, expectedMin)
 }
 
 func (s *MemoryCoreV1Store) GrantEntitlement(_ context.Context, req model.CoreV1EntitlementGrantRequest, now time.Time) (model.CoreV1EntitlementMutationResponse, error) {

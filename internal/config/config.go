@@ -73,6 +73,7 @@ type Config struct {
 	ArrearsSuspendThreshold time.Duration
 	ArrearsSweepInterval    time.Duration
 	DualBucketQuotaEnforce  bool
+	CoreV1PostgresEnabled   bool
 }
 
 // RuntimeImageMetadata uses the same IMAGE-derived fields as Service.Ping.
@@ -228,6 +229,7 @@ func Load() (Config, error) {
 	cfg.InitialBalance = parseFloatEnv("INITIAL_BALANCE", 0)
 	cfg.InitialIncludedQuotaBytes = parseIntEnv("INITIAL_INCLUDED_QUOTA_BYTES", 0)
 	cfg.DualBucketQuotaEnforce = parseBoolEnv("DUAL_BUCKET_QUOTA_ENFORCE", false)
+	cfg.CoreV1PostgresEnabled = parseBoolEnv("CORE_V1_POSTGRES_ENABLED", false)
 
 	arrearsSuspendThreshold := strings.TrimSpace(os.Getenv("ARREARS_SUSPEND_THRESHOLD"))
 	if arrearsSuspendThreshold == "" {
